@@ -1,0 +1,4 @@
+# Local CMake and IDE outputs
+/build/
+/cmake-build-*/
+/.vs/
