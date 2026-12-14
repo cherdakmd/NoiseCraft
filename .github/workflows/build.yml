@@ -27,5 +27,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: NoiseCraft-Windows-VST3
-          path: build/NoiseCraft_artefacts/Release/VST3/NoiseCraft.vst3
+          path: build/NoiseCraft_artefacts/Release/VST3/
           if-no-files-found: error
