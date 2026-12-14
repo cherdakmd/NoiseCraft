@@ -1,0 +1,23 @@
+#pragma once
+#include "PluginProcessor.h"
+#include <memory>
+class NoiseCraftEditor : public juce::AudioProcessorEditor, private juce::Timer {
+public:
+ explicit NoiseCraftEditor(NoiseCraftProcessor&); ~NoiseCraftEditor() override;
+ void paint(juce::Graphics&) override; void resized() override;
+private:
+ using SliderAttachment=juce::AudioProcessorValueTreeState::SliderAttachment;
+ using ButtonAttachment=juce::AudioProcessorValueTreeState::ButtonAttachment;
+ using ComboAttachment=juce::AudioProcessorValueTreeState::ComboBoxAttachment;
+ struct Knob { juce::Slider slider; juce::Label label; std::unique_ptr<SliderAttachment> attachment; };
+ struct Toggle { juce::ToggleButton button; std::unique_ptr<ButtonAttachment> attachment; };
+ class Theme : public juce::LookAndFeel_V4 { public: Theme(); void drawRotarySlider(juce::Graphics&,int,int,int,int,float,float,float,juce::Slider&) override; } theme;
+ NoiseCraftProcessor& processor;
+ std::vector<std::unique_ptr<Knob>> knobs; std::vector<std::unique_ptr<Toggle>> toggles;
+ juce::ComboBox type,mode; std::unique_ptr<ComboAttachment> typeAttachment,modeAttachment;
+ juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}; bool showSpectrum=false;
+ juce::Rectangle<int> graph; juce::dsp::FFT fft{11}; juce::dsp::WindowingFunction<float> window{2048,juce::dsp::WindowingFunction<float>::hann};
+ void timerCallback() override { repaint(graph); }
+ void addKnob(const char*,const char*,const char* suffix=""); void addToggle(const char*,const char*);
+ JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NoiseCraftEditor)
+};

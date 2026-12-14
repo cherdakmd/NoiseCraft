@@ -1,0 +1,41 @@
+#pragma once
+#include <JuceHeader.h>
+#include <array>
+
+class NoiseCraftProcessor : public juce::AudioProcessor {
+public:
+ NoiseCraftProcessor();
+ void prepareToPlay(double, int) override;
+ void releaseResources() override {}
+ bool isBusesLayoutSupported(const BusesLayout&) const override;
+ void processBlock(juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+ juce::AudioProcessorEditor* createEditor() override;
+ bool hasEditor() const override { return true; }
+ const juce::String getName() const override { return "NoiseCraft"; }
+ bool acceptsMidi() const override { return true; }
+ bool producesMidi() const override { return false; }
+ double getTailLengthSeconds() const override { return 4.0; }
+ int getNumPrograms() override { return 1; }
+ int getCurrentProgram() override { return 0; }
+ void setCurrentProgram(int) override {}
+ const juce::String getProgramName(int) override { return {}; }
+ void changeProgramName(int, const juce::String&) override {}
+ void getStateInformation(juce::MemoryBlock&) override;
+ void setStateInformation(const void*, int) override;
+ static juce::AudioProcessorValueTreeState::ParameterLayout makeLayout();
+ juce::AudioProcessorValueTreeState state;
+ // Lock-free snapshots for the visualizer. Individual samples need not form a transaction.
+ static constexpr int visualSize = 2048;
+ std::array<std::atomic<float>, visualSize> visual {};
+ std::atomic<int> visualPos {0};
+private:
+ struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };
+ struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; unsigned long age = 0; };
+ std::array<Voice, 16> voices;
+ Noise continuous[2]; float contFilter[2] {};
+ juce::Random random; juce::Reverb reverb;
+ double sampleRate = 44100.0, phase = 0; unsigned long counter = 0;
+ float p(const char* id) const { return state.getRawParameterValue(id)->load(); }
+ void noteOn(int, float); void noteOff(int); void allNotesOff();
+ JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(NoiseCraftProcessor)
+};

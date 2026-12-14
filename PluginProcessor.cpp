@@ -1,0 +1,55 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <cmath>
+using namespace juce;
+AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() {
+ AudioProcessorValueTreeState::ParameterLayout l;
+ auto choice=[&](const char* id,const char* name,StringArray choices,int def){l.add(std::make_unique<AudioParameterChoice>(ParameterID{id,1},name,choices,def));};
+ auto value=[&](const char* id,const char* name,float lo,float hi,float step,float def){l.add(std::make_unique<AudioParameterFloat>(ParameterID{id,1},name,NormalisableRange<float>(lo,hi,step),def));};
+ auto toggle=[&](const char* id,const char* name,bool def){l.add(std::make_unique<AudioParameterBool>(ParameterID{id,1},name,def));};
+ choice("type","Noise Type",{"White", "Pink", "Brown"},0); choice("mode","Mode",{"Continuous", "MIDI"},0);
+ value("level","Level",-60,0,0.1f,-12); value("tone","Tone",0,1,0.01f,0.5f); value("stereo","Stereo",0,1,0.01f,1); value("pan","Pan",-1,1,0.01f,0);
+ toggle("filterOn","Filter",true); value("cutoff","Cutoff",50,20000,1,12000);
+ toggle("reverbOn","Reverb",true); value("reverbMix","Reverb Mix",0,1,0.01f,0.3f);
+ toggle("lfoOn","LFO",false); value("rate","LFO Rate",0.05f,20,0.01f,1); value("depth","LFO Depth",0,1,0.01f,0.5f);
+ value("attack","Attack",0.001f,5,0.001f,0.01f); value("decay","Decay",0.001f,5,0.001f,0.2f); value("sustain","Sustain",0,1,0.01f,0.8f); value("release","Release",0.001f,8,0.001f,0.4f);
+ return l;
+}
+NoiseCraftProcessor::NoiseCraftProcessor(): AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)), state(*this,nullptr,"NoiseCraftState",makeLayout()) {}
+bool NoiseCraftProcessor::isBusesLayoutSupported(const BusesLayout& l) const { return l.getMainOutputChannelSet()==AudioChannelSet::stereo() || l.getMainOutputChannelSet()==AudioChannelSet::mono(); }
+float NoiseCraftProcessor::Noise::next(int type, Random& r) {
+ float w=r.nextFloat()*2.0f-1.0f;
+ if(type==0) return w*0.45f;
+ if(type==2) { brown=jlimit(-1.0f,1.0f,(brown+0.02f*w)/1.02f); return brown*2.2f; }
+ pink[0]=0.99886f*pink[0]+w*0.0555179f; pink[1]=0.99332f*pink[1]+w*0.0750759f; pink[2]=0.969f*pink[2]+w*0.153852f; pink[3]=0.8665f*pink[3]+w*0.3104856f; pink[4]=0.55f*pink[4]+w*0.5329522f; pink[5]=-0.7616f*pink[5]-w*0.016898f;
+ float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
+}
+void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; phase=0; reverb.setSampleRate(sr); reverb.reset(); for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; } }
+void NoiseCraftProcessor::noteOn(int n,float vel) { Voice* v=nullptr; for(auto& x:voices) if(!x.env.isActive()){v=&x;break;} if(!v) v=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){return a.age<b.age;}); v->env.reset(); v->note=n; v->velocity=vel; v->age=++counter; v->filter[0]=v->filter[1]=0; v->env.noteOn(); }
+void NoiseCraftProcessor::noteOff(int n) { for(auto& v:voices) if(v.note==n && v.env.isActive()) v.env.noteOff(); }
+void NoiseCraftProcessor::allNotesOff(){ for(auto& v:voices) if(v.env.isActive()) v.env.noteOff(); }
+void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
+ ScopedNoDenormals guard; b.clear(); const int channels=b.getNumChannels(), count=b.getNumSamples();
+ const int type=(int)p("type"), mode=(int)p("mode"); const float level=Decibels::decibelsToGain(p("level")), width=p("stereo"), pan=p("pan"), tone=p("tone");
+ const bool filterOn=p("filterOn")>0.5f, lfoOn=p("lfoOn")>0.5f, reverbOn=p("reverbOn")>0.5f;
+ const float baseCut=p("cutoff"), depth=p("depth"), rate=p("rate");
+ ADSR::Parameters env{p("attack"),p("decay"),p("sustain"),p("release")}; for(auto& v:voices) v.env.setParameters(env);
+ Reverb::Parameters rp; rp.roomSize=0.5f; rp.damping=0.5f; rp.wetLevel=p("reverbMix"); rp.dryLevel=1.0f-rp.wetLevel; rp.width=1; reverb.setParameters(rp);
+ auto event=midi.begin(); auto end=midi.end();
+ for(int i=0;i<count;++i) {
+  while(event!=end && (*event).samplePosition<=i) { auto m=(*event).getMessage(); if(m.isNoteOn()) { if(mode==1) noteOn(m.getNoteNumber(),m.getFloatVelocity()); } else if(m.isNoteOff()) noteOff(m.getNoteNumber()); else if(m.isAllNotesOff()||m.isAllSoundOff()) allNotesOff(); ++event; }
+  float lfo=lfoOn ? std::sin((float)phase)*depth*3.0f : 0.0f; phase+=MathConstants<double>::twoPi*rate/sampleRate; if(phase>=MathConstants<double>::twoPi) phase-=MathConstants<double>::twoPi;
+  float out[2]{};
+  auto render=[&](Noise* noises,float* filters,float amp,float noteOffset){ float cutoff=jlimit(30.0f,(float)sampleRate*0.45f,baseCut*std::pow(2.0f,(tone-0.5f)*4.0f+noteOffset+lfo)); float a=1.0f-std::exp(-MathConstants<float>::twoPi*cutoff/(float)sampleRate); for(int c=0;c<2;++c){float x=noises[c].next(type,random); filters[c]+=a*(x-filters[c]); out[c]+=(filterOn?filters[c]:x)*amp;} };
+  if(mode==0) { render(continuous,contFilter,1.0f,0); for(auto& v:voices) if(v.env.isActive()) v.env.reset(); }
+  else for(auto& v:voices) if(v.env.isActive()) { float amp=v.env.getNextSample()*v.velocity*0.25f; render(v.noise,v.filter,amp,(v.note-60)/12.0f); }
+  float mid=(out[0]+out[1])*0.5f, side=(out[0]-out[1])*0.5f*width; float left=(mid+side)*level*std::sqrt(1.0f-pan), right=(mid-side)*level*std::sqrt(1.0f+pan);
+  b.setSample(0,i,channels==1?(left+right)*0.5f:left); if(channels>1)b.setSample(1,i,right);
+ }
+ if(reverbOn){ if(channels>1) reverb.processStereo(b.getWritePointer(0),b.getWritePointer(1),count); else reverb.processMono(b.getWritePointer(0),count); }
+ int pos=visualPos.load(std::memory_order_relaxed); for(int i=0;i<count;++i){ float x=b.getSample(0,i); visual[(size_t)pos].store(x,std::memory_order_relaxed); pos=(pos+1)%visualSize; } visualPos.store(pos,std::memory_order_release);
+}
+void NoiseCraftProcessor::getStateInformation(MemoryBlock& d){ if(auto xml=state.copyState().createXml()) copyXmlToBinary(*xml,d); }
+void NoiseCraftProcessor::setStateInformation(const void* d,int size){ if(auto xml=getXmlFromBinary(d,size)) if(xml->hasTagName(state.state.getType())) state.replaceState(ValueTree::fromXml(*xml)); }
+AudioProcessorEditor* NoiseCraftProcessor::createEditor(){return new NoiseCraftEditor(*this);} 
+AudioProcessor* JUCE_CALLTYPE createPluginFilter(){return new NoiseCraftProcessor();}
