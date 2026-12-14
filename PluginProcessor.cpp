@@ -26,7 +26,7 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  pink[0]=0.99886f*pink[0]+w*0.0555179f; pink[1]=0.99332f*pink[1]+w*0.0750759f; pink[2]=0.969f*pink[2]+w*0.153852f; pink[3]=0.8665f*pink[3]+w*0.3104856f; pink[4]=0.55f*pink[4]+w*0.5329522f; pink[5]=-0.7616f*pink[5]-w*0.016898f;
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
-void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; phase=0; counter=0; reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
+void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
 void NoiseCraftProcessor::noteOn(int n,float vel) { Voice* v=nullptr; for(auto& x:voices) if(!x.env.isActive()){v=&x;break;} if(!v) v=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){return a.age<b.age;}); v->env.reset(); v->note=n; v->velocity=vel; v->age=++counter; v->filter[0]=v->filter[1]=0; v->env.noteOn(); }
 void NoiseCraftProcessor::noteOff(int n) { for(auto& v:voices) if(v.note==n && v.env.isActive()) v.env.noteOff(); }
 void NoiseCraftProcessor::allNotesOff(){ for(auto& v:voices) if(v.env.isActive()) v.env.noteOff(); }
@@ -51,7 +51,14 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   b.setSample(0,i,channels==1?(left+right)*0.5f:left); if(channels>1)b.setSample(1,i,right);
  }
  if(reverbOn){ if(channels>1) reverb.processStereo(b.getWritePointer(0),b.getWritePointer(1),count); else reverb.processMono(b.getWritePointer(0),count); }
- int pos=visualPos.load(std::memory_order_relaxed); for(int i=0;i<count;++i){ float x=b.getSample(0,i); visual[(size_t)pos].store(x,std::memory_order_relaxed); pos=(pos+1)%visualSize; } visualPos.store(pos,std::memory_order_release);
+ int pos=visualPos.load(std::memory_order_relaxed); float peak[2]{};
+ for(int i=0;i<count;++i){ float left=b.getSample(0,i), right=channels>1?b.getSample(1,i):left;
+  visual[(size_t)pos].store(left,std::memory_order_relaxed); visualRight[(size_t)pos].store(right,std::memory_order_relaxed);
+  peak[0]=jmax(peak[0],std::abs(left)); peak[1]=jmax(peak[1],std::abs(right)); pos=(pos+1)%visualSize;
+ }
+ visualPos.store(pos,std::memory_order_release);
+ const float decay=std::exp(-(float)count/((float)sampleRate*0.35f));
+ for(int c=0;c<2;++c) outputPeak[(size_t)c].store(jmax(peak[c],outputPeak[(size_t)c].load(std::memory_order_relaxed)*decay),std::memory_order_relaxed);
 }
 void NoiseCraftProcessor::getStateInformation(MemoryBlock& d){ if(auto xml=state.copyState().createXml()) copyXmlToBinary(*xml,d); }
 void NoiseCraftProcessor::setStateInformation(const void* d,int size){ if(auto xml=getXmlFromBinary(d,size)) if(xml->hasTagName(state.state.getType())) state.replaceState(ValueTree::fromXml(*xml)); }

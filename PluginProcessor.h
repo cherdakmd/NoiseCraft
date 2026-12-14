@@ -26,7 +26,8 @@ public:
  juce::AudioProcessorValueTreeState state;
  // Lock-free snapshots for the visualizer. Individual samples need not form a transaction.
  static constexpr int visualSize = 2048;
- std::array<std::atomic<float>, visualSize> visual {};
+ std::array<std::atomic<float>, visualSize> visual {}, visualRight {};
+ std::array<std::atomic<float>, 2> outputPeak {};
  std::atomic<int> visualPos {0};
 private:
  struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };

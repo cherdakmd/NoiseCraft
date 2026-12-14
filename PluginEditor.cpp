@@ -1,6 +1,6 @@
 #include "PluginEditor.h"
 using namespace juce;
-NoiseCraftEditor::Theme::Theme(){ setColour(Slider::textBoxTextColourId,Colour(0xffe9e6f4)); setColour(Slider::textBoxOutlineColourId,Colours::transparentBlack); setColour(ComboBox::backgroundColourId,Colour(0xff252733)); setColour(ComboBox::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::tickColourId,Colour(0xffbfb1e3)); }
+NoiseCraftEditor::Theme::Theme(){ setColour(Slider::textBoxTextColourId,Colour(0xffe9e6f4)); setColour(Slider::textBoxOutlineColourId,Colours::transparentBlack); setColour(ComboBox::backgroundColourId,Colour(0xff252733)); setColour(ComboBox::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::tickColourId,Colour(0xffbfb1e3)); setColour(TextButton::buttonOnColourId,Colour(0xff625878)); }
 void NoiseCraftEditor::Theme::drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider&) { float d=(float)jmin(w,h)-12, cx=(float)x+w*0.5f, cy=(float)y+h*0.5f, r=d*0.5f; Rectangle<float> circle(cx-r,cy-r,d,d); g.setColour(Colour(0xff22242e)); g.fillEllipse(circle); Path track; track.addCentredArc(cx,cy,r-3,r-3,0,start,end,true); g.setColour(Colour(0xff51505f)); g.strokePath(track,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); Path active; active.addCentredArc(cx,cy,r-3,r-3,0,start,start+pos*(end-start),true); g.setColour(Colour(0xffbcb0df)); g.strokePath(active,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); float a=start+pos*(end-start); g.drawLine(cx,cy,cx+std::sin(a)*r*0.66f,cy-std::cos(a)*r*0.66f,2); }
 NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(p),processor(p){ setLookAndFeel(&theme);
  type.addItemList({"White Noise","Pink Noise","Brown Noise"},1); mode.addItemList({"Continuous","MIDI","Continuous + MIDI"},1); for(int n=0;n<128;++n) continuousNote.addItem(MidiMessage::getMidiNoteName(n,true,true,4),n+1); addAndMakeVisible(continuousNote); noteLabel.setText("Note",dontSendNotification); noteLabel.setJustificationType(Justification::centredRight); addAndMakeVisible(noteLabel); continuousNote.setTooltip("Sets the filter tracking note for continuous noise. C4 is neutral."); mode.setTooltip("Choose continuous noise, MIDI notes, or both layers."); noteAttachment=std::make_unique<ComboAttachment>(p.state,"continuousNote",continuousNote); addAndMakeVisible(type); addAndMakeVisible(mode); typeAttachment=std::make_unique<ComboAttachment>(p.state,"type",type); modeAttachment=std::make_unique<ComboAttachment>(p.state,"mode",mode);
@@ -21,7 +21,7 @@ void NoiseCraftEditor::timerCallback(){
  toggles[2]->button.setEnabled(filterEnabled);
  enableKnob(6,lfoEnabled); enableKnob(7,lfoEnabled);
  for(int i=8;i<12;++i) enableKnob(i,selectedMode!=0);
- repaint(graph);
+ repaint(graphCard); repaint(scopeCard); repaint(meterArea);
 }
 void NoiseCraftEditor::resized(){
  auto r=getLocalBounds().reduced(20);
@@ -50,7 +50,8 @@ void NoiseCraftEditor::resized(){
  placeKnob(5,reverb);
  r.removeFromTop(10);
  auto bottomHeight=jmax(220,getHeight()*30/100);
- auto middle=r.removeFromTop(jmax(120,r.getHeight()-bottomHeight-10)); graphCard=middle;
+ auto middle=r.removeFromTop(jmax(120,r.getHeight()-bottomHeight-10));
+ scopeCard=middle.removeFromRight(middle.getWidth()*26/100); middle.removeFromRight(10); graphCard=middle;
  auto graphInner=graphCard.reduced(10); auto tabs=graphInner.removeFromTop(34);
  waveform.setBounds(tabs.removeFromLeft(110)); spectrum.setBounds(tabs.removeFromLeft(110));
  graph=graphInner.reduced(2,4);
@@ -61,7 +62,7 @@ void NoiseCraftEditor::resized(){
  auto mod=modulationCard.reduced(12); mod.removeFromTop(32);
  toggles[2]->button.setBounds(mod.removeFromLeft(65).removeFromTop(32));
  auto modWidth=mod.getWidth()/2; placeKnob(6,mod.removeFromLeft(modWidth)); placeKnob(7,mod);
- auto output=outputCard.reduced(12); output.removeFromTop(32); placeKnob(3,output);
+ auto output=outputCard.reduced(12); output.removeFromTop(32); meterArea=output.removeFromRight(38).reduced(3,12); placeKnob(3,output);
  auto envelope=envelopeCard.reduced(12); envelope.removeFromTop(32);
  int envWidth=envelope.getWidth()/4;
  for(int i=8;i<12;++i) placeKnob(i,i==11 ? envelope : envelope.removeFromLeft(envWidth));
@@ -80,6 +81,31 @@ void NoiseCraftEditor::paint(Graphics& g){
  card(mainCard,"Main Controls"); card(effectsCard,"Effects");
  card(modulationCard,"Modulation"); card(outputCard,"Output"); card(envelopeCard,"MIDI Envelope");
  g.setColour(Colour(0xff252733)); g.fillRoundedRectangle(graphCard.toFloat(),8.0f);
+ card(scopeCard,"Scope");
+ auto scope=scopeCard.reduced(12); scope.removeFromTop(30);
+ g.setColour(Colour(0xff20222c)); g.fillRoundedRectangle(scope.toFloat(),4.0f);
+ g.setColour(Colour(0xff454351));
+ g.drawVerticalLine(scope.getCentreX(),(float)scope.getY(),(float)scope.getBottom());
+ g.drawHorizontalLine(scope.getCentreY(),(float)scope.getX(),(float)scope.getRight());
+ int scopePos=processor.visualPos.load(std::memory_order_acquire);
+ g.setColour(Colour(0xffc6b8ed).withAlpha(0.45f));
+ const float scale=(float)jmin(scope.getWidth(),scope.getHeight())*0.45f;
+ for(int i=0;i<NoiseCraftProcessor::visualSize;i+=2){
+  int index=(scopePos+i)%NoiseCraftProcessor::visualSize;
+  float l=processor.visual[(size_t)index].load(std::memory_order_relaxed);
+  float r=processor.visualRight[(size_t)index].load(std::memory_order_relaxed);
+  float x=jlimit(-1.0f,1.0f,(l-r)*0.7071f), y=jlimit(-1.0f,1.0f,(l+r)*0.7071f);
+  g.fillEllipse((float)scope.getCentreX()+x*scale-1,(float)scope.getCentreY()-y*scale-1,2,2);
+ }
+ for(int c=0;c<2;++c){
+  auto bar=meterArea.withWidth(jmax(3,meterArea.getWidth()/2-3)).translated(c*(meterArea.getWidth()/2),0).toFloat();
+  g.setColour(Colour(0xff20222c)); g.fillRoundedRectangle(bar,3);
+  float peak=processor.outputPeak[(size_t)c].load(std::memory_order_relaxed);
+  float db=Decibels::gainToDecibels(peak,-60.0f);
+  float height=bar.getHeight()*jlimit(0.0f,1.0f,(db+60.0f)/60.0f);
+  g.setColour(peak>=1.0f?Colour(0xffff7a87):Colour(0xffc6b8ed));
+  g.fillRoundedRectangle(bar.removeFromBottom(height),3);
+ }
  g.setColour(Colour(0xff444451));
  for(int i=1;i<5;++i){float y=(float)graph.getY()+graph.getHeight()*i/5.0f;g.drawHorizontalLine((int)y,(float)graph.getX(),(float)graph.getRight());}
  std::array<float,4096> data{}; int pos=processor.visualPos.load(std::memory_order_acquire); for(int i=0;i<2048;++i)data[(size_t)i]=processor.visual[(size_t)((pos+i)%2048)].load(std::memory_order_relaxed);
