@@ -4,10 +4,10 @@ NoiseCraftEditor::Theme::Theme(){ setColour(Slider::textBoxTextColourId,Colour(0
 void NoiseCraftEditor::Theme::drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider&) { float d=(float)jmin(w,h)-12, cx=(float)x+w*0.5f, cy=(float)y+h*0.5f, r=d*0.5f; Rectangle<float> circle(cx-r,cy-r,d,d); g.setColour(Colour(0xff22242e)); g.fillEllipse(circle); Path track; track.addCentredArc(cx,cy,r-3,r-3,0,start,end,true); g.setColour(Colour(0xff51505f)); g.strokePath(track,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); Path active; active.addCentredArc(cx,cy,r-3,r-3,0,start,start+pos*(end-start),true); g.setColour(Colour(0xffbcb0df)); g.strokePath(active,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); float a=start+pos*(end-start); g.drawLine(cx,cy,cx+std::sin(a)*r*0.66f,cy-std::cos(a)*r*0.66f,2); }
 NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(p),processor(p){ setLookAndFeel(&theme);
  type.addItemList({"White Noise","Pink Noise","Brown Noise"},1); mode.addItemList({"Continuous","MIDI","Continuous + MIDI"},1); for(int n=0;n<128;++n) continuousNote.addItem(MidiMessage::getMidiNoteName(n,true,true,4),n+1); addAndMakeVisible(continuousNote); noteLabel.setText("Note",dontSendNotification); noteLabel.setJustificationType(Justification::centredRight); addAndMakeVisible(noteLabel); continuousNote.setTooltip("Sets the filter tracking note for continuous noise. C4 is neutral."); mode.setTooltip("Choose continuous noise, MIDI notes, or both layers."); noteAttachment=std::make_unique<ComboAttachment>(p.state,"continuousNote",continuousNote); addAndMakeVisible(type); addAndMakeVisible(mode); typeAttachment=std::make_unique<ComboAttachment>(p.state,"type",type); modeAttachment=std::make_unique<ComboAttachment>(p.state,"mode",mode);
- addKnob("level","Level"," dB"); addKnob("tone","Tone"); addKnob("stereo","Stereo"); addKnob("pan","Pan"); addKnob("cutoff","Cutoff"," Hz"); addKnob("reverbMix","Reverb Mix"); addKnob("rate","LFO Rate"," Hz"); addKnob("depth","LFO Depth"); addKnob("attack","Attack"," s"); addKnob("decay","Decay"," s"); addKnob("sustain","Sustain"); addKnob("release","Release"," s");
- addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSpectrum=false; waveform.setToggleState(true,dontSendNotification); spectrum.setToggleState(false,dontSendNotification); repaint(graph);}; spectrum.onClick=[this]{showSpectrum=true; waveform.setToggleState(false,dontSendNotification); spectrum.setToggleState(true,dontSendNotification); repaint(graph);}; setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
+ addKnob("level","Level"," dB"); addKnob("tone","Tone"); addKnob("stereo","Stereo"); addKnob("pan","Pan"); addKnob("cutoff","Cutoff"," Hz"); addKnob("reverbMix","Reverb Mix"); addKnob("rate","LFO Rate"," Hz"); addKnob("depth","LFO Depth"); addKnob("attack","Attack"," s"); addKnob("decay","Decay"," s"); addKnob("sustain","Sustain"); addKnob("release","Release"," s"); addKnob("delayTime","Time"," ms"); addKnob("delayMix","Mix");
+ addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addToggle("delayOn","Delay"); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSpectrum=false; waveform.setToggleState(true,dontSendNotification); spectrum.setToggleState(false,dontSendNotification); repaint(graph);}; spectrum.onClick=[this]{showSpectrum=true; waveform.setToggleState(false,dontSendNotification); spectrum.setToggleState(true,dontSendNotification); repaint(graph);}; setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
 NoiseCraftEditor::~NoiseCraftEditor(){stopTimer(); setLookAndFeel(nullptr);}
-void NoiseCraftEditor::addKnob(const char* id,const char* title,const char* suffix){auto k=std::make_unique<Knob>(); k->slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag); k->slider.setTextBoxStyle(Slider::TextBoxBelow,false,86,20); k->slider.setTextValueSuffix(suffix); k->label.setText(title,dontSendNotification); k->label.setJustificationType(Justification::centred); k->label.setColour(Label::textColourId,Colour(0xffeeebf7)); addAndMakeVisible(k->slider); addAndMakeVisible(k->label); k->attachment=std::make_unique<SliderAttachment>(processor.state,id,k->slider); if(auto* param=processor.state.getParameter(id)) k->slider.setDoubleClickReturnValue(true,param->convertFrom0to1(param->getDefaultValue())); k->slider.setTooltip(String(title) + " - double-click to reset"); knobs.push_back(std::move(k)); }
+void NoiseCraftEditor::addKnob(const char* id,const char* title,const char* suffix){auto k=std::make_unique<Knob>(); k->slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag); k->slider.setTextBoxStyle(Slider::TextBoxBelow,false,(String(id).startsWith("delay")?58:86),20); k->slider.setTextValueSuffix(suffix); k->label.setText(title,dontSendNotification); k->label.setJustificationType(Justification::centred); k->label.setColour(Label::textColourId,Colour(0xffeeebf7)); addAndMakeVisible(k->slider); addAndMakeVisible(k->label); k->attachment=std::make_unique<SliderAttachment>(processor.state,id,k->slider); if(auto* param=processor.state.getParameter(id)) k->slider.setDoubleClickReturnValue(true,param->convertFrom0to1(param->getDefaultValue())); k->slider.setTooltip(String(title) + " - double-click to reset"); knobs.push_back(std::move(k)); }
 void NoiseCraftEditor::addToggle(const char* id,const char* title){auto t=std::make_unique<Toggle>(); t->button.setButtonText(title); t->button.setTooltip(String("Enable ") + title); addAndMakeVisible(t->button); t->attachment=std::make_unique<ButtonAttachment>(processor.state,id,t->button); toggles.push_back(std::move(t));}
 void NoiseCraftEditor::timerCallback(){
  const int selectedMode=mode.getSelectedId()-1;
@@ -20,6 +20,8 @@ void NoiseCraftEditor::timerCallback(){
  enableKnob(1,filterEnabled); enableKnob(4,filterEnabled); enableKnob(5,reverbEnabled);
  toggles[2]->button.setEnabled(filterEnabled);
  enableKnob(6,lfoEnabled); enableKnob(7,lfoEnabled);
+ const bool delayEnabled=toggles[3]->button.getToggleState();
+ enableKnob(12,delayEnabled); enableKnob(13,delayEnabled);
  for(int i=8;i<12;++i) enableKnob(i,selectedMode!=0);
  repaint(graphCard); repaint(scopeCard); repaint(meterArea);
 }
@@ -31,7 +33,7 @@ void NoiseCraftEditor::resized(){
  continuousNote.setBounds(header.removeFromRight(95).reduced(4,18)); noteLabel.setBounds(header.removeFromRight(48).reduced(2,18));
  r.removeFromTop(8);
  auto upper=r.removeFromTop(jmax(180, getHeight()*26/100));
- effectsCard=upper.removeFromRight(upper.getWidth()*38/100);
+ effectsCard=upper.removeFromRight(upper.getWidth()*52/100);
  upper.removeFromRight(10); mainCard=upper;
  auto placeKnob=[this](int index, Rectangle<int> bounds) {
   bounds=bounds.reduced(3,0);
@@ -42,12 +44,17 @@ void NoiseCraftEditor::resized(){
  int mainWidth=main.getWidth()/3;
  for(int i=0;i<3;++i) placeKnob(i, i==2 ? main : main.removeFromLeft(mainWidth));
  auto effects=effectsCard.reduced(14); effects.removeFromTop(31);
- auto filter=effects.removeFromLeft(effects.getWidth()/2);
- auto reverb=effects;
+ auto effectWidth=effects.getWidth()/3;
+ auto filter=effects.removeFromLeft(effectWidth);
+ auto reverb=effects.removeFromLeft(effectWidth);
+ auto delay=effects;
  toggles[0]->button.setBounds(filter.removeFromTop(26));
  placeKnob(4,filter);
  toggles[1]->button.setBounds(reverb.removeFromTop(26));
  placeKnob(5,reverb);
+ toggles[3]->button.setBounds(delay.removeFromTop(26));
+ auto delayWidth=delay.getWidth()/2;
+ placeKnob(12,delay.removeFromLeft(delayWidth)); placeKnob(13,delay);
  r.removeFromTop(10);
  auto bottomHeight=jmax(220,getHeight()*30/100);
  auto middle=r.removeFromTop(jmax(120,r.getHeight()-bottomHeight-10));

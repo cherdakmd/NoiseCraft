@@ -13,6 +13,7 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  value("level","Level",-60,0,0.1f,-12); value("tone","Tone",0,1,0.01f,0.5f); value("stereo","Stereo",0,1,0.01f,1); value("pan","Pan",-1,1,0.01f,0);
  toggle("filterOn","Filter",true); value("cutoff","Cutoff",50,20000,1,12000);
  toggle("reverbOn","Reverb",true); value("reverbMix","Reverb Mix",0,1,0.01f,0.3f);
+ toggle("delayOn","Delay",false); value("delayTime","Delay Time",20,2000,1,350); value("delayMix","Delay Mix",0,1,0.01f,0.3f);
  toggle("lfoOn","LFO",false); value("rate","LFO Rate",0.05f,20,0.01f,1); value("depth","LFO Depth",0,1,0.01f,0.5f);
  value("attack","Attack",0.001f,5,0.001f,0.01f); value("decay","Decay",0.001f,5,0.001f,0.2f); value("sustain","Sustain",0,1,0.01f,0.8f); value("release","Release",0.001f,8,0.001f,0.4f);
  return l;
@@ -26,7 +27,7 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  pink[0]=0.99886f*pink[0]+w*0.0555179f; pink[1]=0.99332f*pink[1]+w*0.0750759f; pink[2]=0.969f*pink[2]+w*0.153852f; pink[3]=0.8665f*pink[3]+w*0.3104856f; pink[4]=0.55f*pink[4]+w*0.5329522f; pink[5]=-0.7616f*pink[5]-w*0.016898f;
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
-void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
+void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
 void NoiseCraftProcessor::noteOn(int n,float vel) { Voice* v=nullptr; for(auto& x:voices) if(!x.env.isActive()){v=&x;break;} if(!v) v=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){return a.age<b.age;}); v->env.reset(); v->note=n; v->velocity=vel; v->age=++counter; v->filter[0]=v->filter[1]=0; v->env.noteOn(); }
 void NoiseCraftProcessor::noteOff(int n) { for(auto& v:voices) if(v.note==n && v.env.isActive()) v.env.noteOff(); }
 void NoiseCraftProcessor::allNotesOff(){ for(auto& v:voices) if(v.env.isActive()) v.env.noteOff(); }
@@ -50,6 +51,24 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   float mid=(out[0]+out[1])*0.5f, side=(out[0]-out[1])*0.5f*width; float left=(mid+side)*level*std::sqrt(1.0f-pan), right=(mid-side)*level*std::sqrt(1.0f+pan);
   b.setSample(0,i,channels==1?(left+right)*0.5f:left); if(channels>1)b.setSample(1,i,right);
  }
+ // Delay memory is allocated in prepareToPlay, never on the audio thread.
+ // On bypass, invalidate history so old echoes cannot return when re-enabled.
+ if(p("delayOn")>0.5f && delayBuffer.getNumSamples()>1){
+  const int size=delayBuffer.getNumSamples();
+  const int delaySamples=jlimit(1,size-1,(int)std::round(p("delayTime")*0.001*sampleRate));
+  const float mix=p("delayMix");
+  for(int i=0;i<count;++i){
+   const int read=(delayWrite-delaySamples+size)%size;
+   for(int c=0;c<channels;++c){
+    const float input=b.getSample(c,i);
+    const float echo=delayValidSamples>=delaySamples?delayBuffer.getSample(c,read):0.0f;
+    delayBuffer.setSample(c,delayWrite,input+echo*0.35f);
+    b.setSample(c,i,input*(1.0f-mix)+echo*mix);
+   }
+   delayWrite=(delayWrite+1)%size;
+   delayValidSamples=jmin(size,delayValidSamples+1);
+  }
+ } else delayValidSamples=0;
  if(reverbOn){ if(channels>1) reverb.processStereo(b.getWritePointer(0),b.getWritePointer(1),count); else reverb.processMono(b.getWritePointer(0),count); }
  int pos=visualPos.load(std::memory_order_relaxed); float peak[2]{};
  for(int i=0;i<count;++i){ float left=b.getSample(0,i), right=channels>1?b.getSample(1,i):left;

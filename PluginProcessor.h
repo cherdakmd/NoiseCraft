@@ -35,6 +35,8 @@ private:
  std::array<Voice, 16> voices;
  Noise continuous[2]; float contFilter[2] {};
  juce::Random random; juce::Reverb reverb;
+ juce::AudioBuffer<float> delayBuffer;
+ int delayWrite = 0, delayValidSamples = 0;
  double sampleRate = 44100.0, phase = 0; unsigned long counter = 0;
  float p(const char* id) const { return state.getRawParameterValue(id)->load(); }
  void noteOn(int, float); void noteOff(int); void allNotesOff();

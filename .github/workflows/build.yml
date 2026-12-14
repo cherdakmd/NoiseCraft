@@ -23,6 +23,24 @@ jobs:
           }
       - name: Build VST3
         run: cmake --build build --config Release --target NoiseCraft_VST3
+      - name: Build and run processor smoke tests
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          cmake --build build --config Release --target NoiseCraftTests *> test-build.log
+          $code = $LASTEXITCODE
+          Get-Content test-build.log
+          if ($code -ne 0) {
+            Get-Content test-build.log | Select-Object -Last 40 | ForEach-Object { Write-Output "::error::$_" }
+            exit $code
+          }
+          ctest --test-dir build -C Release --output-on-failure *> test.log
+          $code = $LASTEXITCODE
+          Get-Content test.log
+          if ($code -ne 0) {
+            Get-Content test.log | Select-Object -Last 40 | ForEach-Object { Write-Output "::error::$_" }
+            exit $code
+          }
       - name: Upload VST3
         uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,65 @@
+#include "PluginProcessor.h"
+#include <cmath>
+#include <iostream>
+
+static void setParameter(NoiseCraftProcessor& processor, const char* id, float value)
+{
+    auto* parameter = processor.state.getParameter(id);
+    parameter->setValueNotifyingHost(parameter->convertTo0to1(value));
+}
+
+static float peak(const juce::AudioBuffer<float>& buffer)
+{
+    return juce::jmax(buffer.getMagnitude(0, 0, buffer.getNumSamples()),
+                      buffer.getMagnitude(1, 0, buffer.getNumSamples()));
+}
+
+int main()
+{
+    NoiseCraftProcessor processor;
+    processor.prepareToPlay(44100.0, 512);
+    setParameter(processor, "filterOn", 0);
+    setParameter(processor, "reverbOn", 0);
+    setParameter(processor, "level", -12);
+    juce::AudioBuffer<float> buffer(2, 512);
+    juce::MidiBuffer midi;
+    auto check = [](bool condition, const char* message) {
+        if (!condition) std::cerr << "FAIL: " << message << '\n';
+        return condition;
+    };
+    bool ok = true;
+    setParameter(processor, "mode", 1);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "MIDI mode without notes must be silent");
+    midi.addEvent(juce::MidiMessage::noteOn(1, 60, (juce::uint8) 100), 0);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "MIDI note must produce sound");
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::allSoundOff(1), 0);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "All Sound Off must stop voices");
+    midi.clear();
+    setParameter(processor, "mode", 2);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Layered mode must include continuous noise");
+    setParameter(processor, "mode", 0);
+    setParameter(processor, "delayOn", 1);
+    setParameter(processor, "delayTime", 20);
+    setParameter(processor, "delayMix", 1);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "Fully wet delay must initially be silent");
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Delay must produce an echo after its delay time");
+    setParameter(processor, "delayOn", 0);
+    processor.processBlock(buffer, midi);
+    setParameter(processor, "delayOn", 1);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "Bypassing delay must invalidate old echoes");
+    juce::MemoryBlock state;
+    processor.getStateInformation(state);
+    NoiseCraftProcessor restored;
+    restored.setStateInformation(state.getData(), (int) state.getSize());
+    ok &= check(std::abs(restored.state.getRawParameterValue("delayTime")->load() - 20.0f) < 0.01f,
+                "Delay time must survive state save and restore");
+    return ok ? 0 : 1;
+}
