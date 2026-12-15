@@ -7,14 +7,16 @@ NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(
  addKnob("level","Level"," dB"); addKnob("tone","Tone"); addKnob("stereo","Stereo"); addKnob("pan","Pan"); addKnob("cutoff","Cutoff"," Hz"); addKnob("reverbMix","Reverb Mix"); addKnob("rate","LFO Rate"," Hz"); addKnob("depth","LFO Depth"); addKnob("attack","Attack"," s"); addKnob("decay","Decay"," s"); addKnob("sustain","Sustain"); addKnob("release","Release"," s"); addKnob("delayTime","Time"," ms"); addKnob("delayMix","Mix");
  addKnob("synthLevel","Synth dB"," dB");
  for(int n=1;n<=3;++n){ auto id=String(n); addKnob(("oscTune"+id).toRawUTF8(),"Tune"," st"); addKnob(("oscLevel"+id).toRawUTF8(),"Level"); auto& box=oscWaves[(size_t)(n-1)]; box.addItemList({"Sine","Saw","Square","Triangle"},1); box.setTooltip("Oscillator " + id + " waveform"); addAndMakeVisible(box); oscAttachments[(size_t)(n-1)]=std::make_unique<ComboAttachment>(p.state,"oscWave"+id,box); }
- addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addToggle("delayOn","Delay"); addToggle("synthOn","Synth"); addToggle("noiseOn","Noise"); addAndMakeVisible(synthTab); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSynth=false; showSpectrum=false; updateSynthVisibility();}; spectrum.onClick=[this]{showSynth=false; showSpectrum=true; updateSynthVisibility();}; synthTab.onClick=[this]{showSynth=true; updateSynthVisibility();}; updateSynthVisibility(); setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
+ addKnob("reverbSize","Room Size"); addKnob("reverbDamping","Damping"); addKnob("delayFeedback","Feedback");
+ addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addToggle("delayOn","Delay"); addToggle("synthOn","Synth"); addToggle("noiseOn","Noise"); addAndMakeVisible(synthTab); addAndMakeVisible(fxTab); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSynth=false; showFx=false; showSpectrum=false; updateSynthVisibility();}; spectrum.onClick=[this]{showSynth=false; showFx=false; showSpectrum=true; updateSynthVisibility();}; synthTab.onClick=[this]{showSynth=true; showFx=false; updateSynthVisibility();}; fxTab.onClick=[this]{showFx=true; showSynth=false; updateSynthVisibility();}; updateSynthVisibility(); setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
 NoiseCraftEditor::~NoiseCraftEditor(){stopTimer(); setLookAndFeel(nullptr);}
 void NoiseCraftEditor::addKnob(const char* id,const char* title,const char* suffix){auto k=std::make_unique<Knob>(); k->slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag); k->slider.setTextBoxStyle(Slider::TextBoxBelow,false,(String(id).startsWith("delay")?58:86),20); k->slider.setTextValueSuffix(suffix); k->label.setText(title,dontSendNotification); k->label.setJustificationType(Justification::centred); k->label.setColour(Label::textColourId,Colour(0xffeeebf7)); addAndMakeVisible(k->slider); addAndMakeVisible(k->label); k->attachment=std::make_unique<SliderAttachment>(processor.state,id,k->slider); if(auto* param=processor.state.getParameter(id)) k->slider.setDoubleClickReturnValue(true,param->convertFrom0to1(param->getDefaultValue())); k->slider.setTooltip(String(title) + " - double-click to reset"); knobs.push_back(std::move(k)); }
 void NoiseCraftEditor::addToggle(const char* id,const char* title){auto t=std::make_unique<Toggle>(); t->button.setButtonText(title); t->button.setTooltip(String("Enable ") + title); addAndMakeVisible(t->button); t->attachment=std::make_unique<ButtonAttachment>(processor.state,id,t->button); toggles.push_back(std::move(t));}
 void NoiseCraftEditor::updateSynthVisibility(){
- waveform.setToggleState(!showSynth && !showSpectrum,dontSendNotification);
- spectrum.setToggleState(!showSynth && showSpectrum,dontSendNotification);
- synthTab.setToggleState(showSynth,dontSendNotification);
+ waveform.setToggleState(!showSynth && !showFx && !showSpectrum,dontSendNotification);
+ spectrum.setToggleState(!showSynth && !showFx && showSpectrum,dontSendNotification);
+ synthTab.setToggleState(showSynth,dontSendNotification); fxTab.setToggleState(showFx,dontSendNotification);
+ for(int i=21;i<24;++i){knobs[(size_t)i]->slider.setVisible(showFx); knobs[(size_t)i]->label.setVisible(showFx);}
  for(int i=14;i<21;++i){knobs[(size_t)i]->slider.setVisible(showSynth); knobs[(size_t)i]->label.setVisible(showSynth);}
  for(auto& box:oscWaves) box.setVisible(showSynth);
  toggles[4]->button.setVisible(showSynth); toggles[5]->button.setVisible(showSynth);
@@ -33,6 +35,7 @@ void NoiseCraftEditor::timerCallback(){
  enableKnob(6,lfoEnabled); enableKnob(7,lfoEnabled);
  const bool delayEnabled=toggles[3]->button.getToggleState();
  enableKnob(12,delayEnabled); enableKnob(13,delayEnabled);
+ enableKnob(21,reverbEnabled); enableKnob(22,reverbEnabled); enableKnob(23,delayEnabled);
  const bool synthEnabled=toggles[4]->button.getToggleState();
  for(int i=8;i<12;++i) enableKnob(i,selectedMode!=0 || synthEnabled);
  for(int i=14;i<21;++i) enableKnob(i,synthEnabled);
@@ -74,8 +77,10 @@ void NoiseCraftEditor::resized(){
  auto middle=r.removeFromTop(jmax(120,r.getHeight()-bottomHeight-10));
  scopeCard=middle.removeFromRight(middle.getWidth()*26/100); middle.removeFromRight(10); graphCard=middle;
  auto graphInner=graphCard.reduced(10); auto tabs=graphInner.removeFromTop(34);
- waveform.setBounds(tabs.removeFromLeft(110)); spectrum.setBounds(tabs.removeFromLeft(110)); synthTab.setBounds(tabs.removeFromLeft(90));
+ waveform.setBounds(tabs.removeFromLeft(110)); spectrum.setBounds(tabs.removeFromLeft(110)); synthTab.setBounds(tabs.removeFromLeft(90)); fxTab.setBounds(tabs.removeFromLeft(100));
  graph=graphInner.reduced(2,4);
+ auto fxArea=graph.reduced(8); const int fxWidth=fxArea.getWidth()/3;
+ for(int i=21;i<24;++i) placeKnob(i,i==23?fxArea:fxArea.removeFromLeft(fxWidth));
  auto synthArea=graph.reduced(8); auto master=synthArea.removeFromLeft(jmax(95,synthArea.getWidth()/5));
  toggles[4]->button.setBounds(master.removeFromTop(25)); toggles[5]->button.setBounds(master.removeFromTop(25)); placeKnob(14,master);
  int oscWidth=synthArea.getWidth()/3;
@@ -136,6 +141,6 @@ void NoiseCraftEditor::paint(Graphics& g){
  }
  g.setColour(Colour(0xff444451));
  for(int i=1;i<5;++i){float y=(float)graph.getY()+graph.getHeight()*i/5.0f;g.drawHorizontalLine((int)y,(float)graph.getX(),(float)graph.getRight());}
- if(showSynth) return;
+ if(showSynth || showFx) return;
  std::array<float,4096> data{}; int pos=processor.visualPos.load(std::memory_order_acquire); for(int i=0;i<2048;++i)data[(size_t)i]=processor.visual[(size_t)((pos+i)%2048)].load(std::memory_order_relaxed);
  Path path; auto area=graph.toFloat().reduced(8); if(showSpectrum){ window.multiplyWithWindowingTable(data.data(),2048); fft.performFrequencyOnlyForwardTransform(data.data()); for(int x=0;x<(int)area.getWidth();++x){float t=(float)x/area.getWidth(); int bin=jlimit(1,1023,(int)std::pow(1023.0f,t)); float db=Decibels::gainToDecibels(data[(size_t)bin]/512.0f,-80.0f); float y=area.getBottom()-jlimit(0.0f,1.0f,(db+80)/80)*area.getHeight(); if(x==0)path.startNewSubPath(area.getX()+x,y);else path.lineTo(area.getX()+x,y);} } else {for(int x=0;x<(int)area.getWidth();++x){int i=jlimit(0,2047,(int)(x*2048.0f/area.getWidth())); float y=area.getCentreY()-jlimit(-1.0f,1.0f,data[(size_t)i])*area.getHeight()*0.48f; if(x==0)path.startNewSubPath(area.getX()+x,y);else path.lineTo(area.getX()+x,y);}} g.setColour(Colour(0xffc6b8ed)); g.strokePath(path,PathStrokeType(1.5f)); }

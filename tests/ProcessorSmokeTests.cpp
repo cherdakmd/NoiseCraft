@@ -70,6 +70,25 @@ int main()
     processor.processBlock(buffer, midi);
     ok &= check(peak(buffer) == 0, "All Sound Off must stop the synth");
     midi.clear();
+    // Capture two repeats from an isolated synth note and verify the feedback ratio.
+    setParameter(processor, "delayOn", 1);
+    setParameter(processor, "delayFeedback", 0.6f);
+    setParameter(processor, "delayMix", 1);
+    processor.prepareToPlay(44100.0, 512);
+    midi.addEvent(juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100), 0);
+    processor.processBlock(buffer, midi);
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::allSoundOff(1), 0);
+    processor.processBlock(buffer, midi);
+    const float firstEcho=buffer.getSample(0, 488); // sample 1000, after 882-sample delay
+    midi.clear();
+    processor.processBlock(buffer, midi);
+    processor.processBlock(buffer, midi);
+    const float secondEcho=buffer.getSample(0, 346); // sample 1882
+    ok &= check(std::abs(firstEcho) > 1.0e-6f && std::abs(secondEcho - firstEcho*0.6f) < 1.0e-5f,
+                "Delay feedback must control subsequent repeats");
+    setParameter(processor, "reverbSize", 0.8f);
+    setParameter(processor, "reverbDamping", 0.3f);
     juce::MemoryBlock state;
     processor.getStateInformation(state);
     NoiseCraftProcessor restored;
@@ -78,5 +97,9 @@ int main()
                 "Delay time must survive state save and restore");
     ok &= check(restored.state.getRawParameterValue("synthOn")->load() > 0.5f,
                 "Synth state must survive save and restore");
+    ok &= check(std::abs(restored.state.getRawParameterValue("delayFeedback")->load() - 0.6f) < 0.001f
+                && std::abs(restored.state.getRawParameterValue("reverbSize")->load() - 0.8f) < 0.001f
+                && std::abs(restored.state.getRawParameterValue("reverbDamping")->load() - 0.3f) < 0.001f,
+                "Space FX settings must survive save and restore");
     return ok ? 0 : 1;
 }

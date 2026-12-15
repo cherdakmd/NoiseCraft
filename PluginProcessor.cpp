@@ -12,8 +12,8 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  choice("continuousNote","Continuous Note",notes,60);
  value("level","Level",-60,0,0.1f,-12); value("tone","Tone",0,1,0.01f,0.5f); value("stereo","Stereo",0,1,0.01f,1); value("pan","Pan",-1,1,0.01f,0);
  toggle("filterOn","Filter",true); value("cutoff","Cutoff",50,20000,1,12000);
- toggle("reverbOn","Reverb",true); value("reverbMix","Reverb Mix",0,1,0.01f,0.3f);
- toggle("delayOn","Delay",false); value("delayTime","Delay Time",20,2000,1,350); value("delayMix","Delay Mix",0,1,0.01f,0.3f);
+ toggle("reverbOn","Reverb",true); value("reverbMix","Reverb Mix",0,1,0.01f,0.3f); value("reverbSize","Reverb Size",0,1,0.01f,0.5f); value("reverbDamping","Reverb Damping",0,1,0.01f,0.5f);
+ toggle("delayOn","Delay",false); value("delayTime","Delay Time",20,2000,1,350); value("delayMix","Delay Mix",0,1,0.01f,0.3f); value("delayFeedback","Delay Feedback",0,0.9f,0.01f,0.35f);
  toggle("noiseOn","Noise Layer",true); toggle("synthOn","Synth Layer",false); value("synthLevel","Synth Level",-60,0,0.1f,-6);
  for(int n=1;n<=3;++n) { auto id=String(n); choice(("oscWave"+id).toRawUTF8(),("Oscillator "+id+" Wave").toRawUTF8(),{"Sine","Saw","Square","Triangle"},0); value(("oscTune"+id).toRawUTF8(),("Oscillator "+id+" Tune").toRawUTF8(),-24,24,1,0); value(("oscLevel"+id).toRawUTF8(),("Oscillator "+id+" Level").toRawUTF8(),0,1,0.01f,n==1?1.0f:0.0f); }
  toggle("lfoOn","LFO",false); value("rate","LFO Rate",0.05f,20,0.01f,1); value("depth","LFO Depth",0,1,0.01f,0.5f);
@@ -46,7 +46,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  const double ratios[3]={std::pow(2.0,p("oscTune1")/12.0),std::pow(2.0,p("oscTune2")/12.0),std::pow(2.0,p("oscTune3")/12.0)};
  if(mode==0 && !synthOn) for(auto& v:voices) if(v.env.isActive()) { v.env.reset(); v.note=-1; }
  ADSR::Parameters env{p("attack"),p("decay"),p("sustain"),p("release")}; for(auto& v:voices) v.env.setParameters(env);
- Reverb::Parameters rp; rp.roomSize=0.5f; rp.damping=0.5f; rp.wetLevel=p("reverbMix"); rp.dryLevel=1.0f-rp.wetLevel; rp.width=1; reverb.setParameters(rp);
+ Reverb::Parameters rp; rp.roomSize=p("reverbSize"); rp.damping=p("reverbDamping"); rp.wetLevel=p("reverbMix"); rp.dryLevel=1.0f-rp.wetLevel; rp.width=1; reverb.setParameters(rp);
  auto event=midi.begin(); auto end=midi.end();
  for(int i=0;i<count;++i) {
   while(event!=end && (*event).samplePosition<=i) { auto m=(*event).getMessage(); if(m.isNoteOn()) { if(mode!=0 || synthOn) noteOn(m.getNoteNumber(),m.getFloatVelocity()); } else if(m.isNoteOff()) noteOff(m.getNoteNumber()); else if(m.isAllSoundOff()) { for(auto& v:voices) { v.env.reset(); v.note=-1; } } else if(m.isAllNotesOff()) allNotesOff(); ++event; }
@@ -82,13 +82,13 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  if(p("delayOn")>0.5f && delayBuffer.getNumSamples()>1){
   const int size=delayBuffer.getNumSamples();
   const int delaySamples=jlimit(1,size-1,(int)std::round(p("delayTime")*0.001*sampleRate));
-  const float mix=p("delayMix");
+  const float mix=p("delayMix"), feedback=p("delayFeedback");
   for(int i=0;i<count;++i){
    const int read=(delayWrite-delaySamples+size)%size;
    for(int c=0;c<channels;++c){
     const float input=b.getSample(c,i);
     const float echo=delayValidSamples>=delaySamples?delayBuffer.getSample(c,read):0.0f;
-    delayBuffer.setSample(c,delayWrite,input+echo*0.35f);
+    delayBuffer.setSample(c,delayWrite,input+echo*feedback);
     b.setSample(c,i,input*(1.0f-mix)+echo*mix);
    }
    delayWrite=(delayWrite+1)%size;
@@ -111,7 +111,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"continuousNote","delayOn","delayTime","delayMix","noiseOn","synthOn","synthLevel",
+  const char* added[]={"continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }
