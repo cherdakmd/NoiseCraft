@@ -31,7 +31,7 @@ public:
  std::atomic<int> visualPos {0};
 private:
  struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };
- struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; unsigned long age = 0; };
+ struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
  Noise continuous[2]; float contFilter[2] {};
  juce::Random random; juce::Reverb reverb;

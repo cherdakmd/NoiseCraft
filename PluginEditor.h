@@ -15,7 +15,10 @@ private:
  NoiseCraftProcessor& processor;
  std::vector<std::unique_ptr<Knob>> knobs; std::vector<std::unique_ptr<Toggle>> toggles;
  juce::ComboBox type,mode,continuousNote; juce::Label noteLabel; juce::TooltipWindow tooltips {this, 600}; std::unique_ptr<ComboAttachment> typeAttachment,modeAttachment,noteAttachment;
- juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}; bool showSpectrum=false;
+ juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}; bool showSpectrum=false, showSynth=false;
+ std::array<juce::ComboBox,3> oscWaves;
+ std::array<std::unique_ptr<ComboAttachment>,3> oscAttachments;
+ void updateSynthVisibility();
  juce::Rectangle<int> graph, mainCard, effectsCard, graphCard, scopeCard, meterArea, modulationCard, outputCard, envelopeCard; juce::dsp::FFT fft{11}; juce::dsp::WindowingFunction<float> window{2048,juce::dsp::WindowingFunction<float>::hann};
  void timerCallback() override;
  void addKnob(const char*,const char*,const char* suffix=""); void addToggle(const char*,const char*);

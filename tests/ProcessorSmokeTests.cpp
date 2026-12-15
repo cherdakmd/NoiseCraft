@@ -55,11 +55,28 @@ int main()
     setParameter(processor, "delayOn", 1);
     processor.processBlock(buffer, midi);
     ok &= check(peak(buffer) == 0, "Bypassing delay must invalidate old echoes");
+    setParameter(processor, "delayOn", 0);
+    setParameter(processor, "noiseOn", 0);
+    setParameter(processor, "synthOn", 1);
+    setParameter(processor, "synthLevel", 0);
+    processor.prepareToPlay(44100.0, 512);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "Synth without MIDI notes must be silent");
+    midi.addEvent(juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100), 0);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Synth must respond to MIDI even in Continuous noise mode");
+    midi.clear();
+    midi.addEvent(juce::MidiMessage::allSoundOff(1), 0);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "All Sound Off must stop the synth");
+    midi.clear();
     juce::MemoryBlock state;
     processor.getStateInformation(state);
     NoiseCraftProcessor restored;
     restored.setStateInformation(state.getData(), (int) state.getSize());
     ok &= check(std::abs(restored.state.getRawParameterValue("delayTime")->load() - 20.0f) < 0.01f,
                 "Delay time must survive state save and restore");
+    ok &= check(restored.state.getRawParameterValue("synthOn")->load() > 0.5f,
+                "Synth state must survive save and restore");
     return ok ? 0 : 1;
 }
