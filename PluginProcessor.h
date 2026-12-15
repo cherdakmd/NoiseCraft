@@ -1,6 +1,7 @@
 #pragma once
 #include <JuceHeader.h>
 #include <array>
+#include <cstdint>
 
 class NoiseCraftProcessor : public juce::AudioProcessor {
 public:
@@ -31,11 +32,12 @@ public:
  std::atomic<int> visualPos {0};
 private:
  struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };
- struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0; unsigned long age = 0; };
+ struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0, glideTarget = 0, glideMultiplier = 1; int glideRemaining = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
  std::array<Voice, 6> generatedVoices, bassVoices;
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
- bool generatorRunning = false, bassWasEnabled = false;
+ bool generatorRunning = false, bassWasEnabled = false, generatorHeld = false, generatedSynthHeld = false, generatedBassHeld = false;
+ std::uint32_t generatorRng = 1, generatorLastSeed = 0;
  Noise continuous[2]; float contFilter[2] {};
  juce::Random random; juce::Reverb reverb, shimmerReverb;
  juce::AudioBuffer<float> shimmerRing, shimmerScratch;

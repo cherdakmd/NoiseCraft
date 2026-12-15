@@ -170,5 +170,34 @@ int main()
     float bypassDifference=0;
     for(int i=0;i<512;++i) bypassDifference=juce::jmax(bypassDifference,std::abs(dryBuffer.getSample(0,i)-wetBuffer.getSample(0,i)));
     ok &= check(bypassDifference<1.0e-6f, "Shimmer bypass must leave the dry signal unchanged");
+    // Auto-note settings must reproduce output for a given seed and react to slide.
+    NoiseCraftProcessor a, same, otherSeed, noSlide;
+    for(auto* p : {&a,&same,&otherSeed,&noSlide}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"generatorOn",1);
+        setParameter(*p,"reverbOn",0); setParameter(*p,"delayOn",0); setParameter(*p,"shimmerOn",0);
+        setParameter(*p,"generatorInterval",2); setParameter(*p,"generatorLength",1);
+        setParameter(*p,"generatorDensity",1); setParameter(*p,"generatorRandom",1);
+        setParameter(*p,"generatorSeed",12345); setParameter(*p,"generatorSlide",1);
+        setParameter(*p,"sustain",1); p->prepareToPlay(8000.0,512);
+    }
+    setParameter(otherSeed,"generatorSeed",24680);
+    setParameter(noSlide,"generatorSlide",0);
+    juce::AudioBuffer<float> aa(2,512), bb(2,512), cc(2,512), dd(2,512);
+    juce::MidiBuffer empty;
+    float sameDiff=0, seedDiff=0, slideDiff=0, transitionPeak=0;
+    for(int block=0;block<80;++block){
+        a.processBlock(aa,empty); same.processBlock(bb,empty); otherSeed.processBlock(cc,empty); noSlide.processBlock(dd,empty);
+        for(int i=0;i<512;++i){
+            float x=aa.getSample(0,i);
+            sameDiff=juce::jmax(sameDiff,std::abs(x-bb.getSample(0,i)));
+            seedDiff=juce::jmax(seedDiff,std::abs(x-cc.getSample(0,i)));
+            if(block*512+i>=16000){ slideDiff=juce::jmax(slideDiff,std::abs(x-dd.getSample(0,i))); }
+            if(block*512+i>=16000 && block*512+i<16128) transitionPeak=juce::jmax(transitionPeak,std::abs(x));
+        }
+    }
+    ok &= check(sameDiff<1.0e-7f && seedDiff>1.0e-5f, "Seed must reproduce or change automatic notes");
+    ok &= check(slideDiff>1.0e-5f && transitionPeak>1.0e-5f, "Legato slide must glide without a silent transition");
+    setParameter(a,"generatorDensity",0); a.prepareToPlay(8000.0,512); a.processBlock(aa,empty);
+    ok &= check(peak(aa)==0, "Zero density must produce rests");
     return ok ? 0 : 1;
 }
