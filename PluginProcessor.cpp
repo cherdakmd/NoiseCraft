@@ -45,9 +45,12 @@ void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sample
  auto initialise=[sr](SmoothedValue<float>& value,float initial){ value.reset(sr,0.02); value.setCurrentAndTargetValue(initial); };
  initialise(smoothedLevel,Decibels::decibelsToGain(p("level"))); initialise(smoothedPan,p("pan"));
  initialise(smoothedWidth,p("stereo")); initialise(smoothedSynthGain,Decibels::decibelsToGain(p("synthLevel")));
+ initialise(smoothedCutoff,p("cutoff")); initialise(smoothedTone,p("tone"));
  shimmerWindow=jmax(2,(int)std::ceil(sr*0.12)); shimmerRing.setSize(2,shimmerWindow+2); shimmerRing.clear();
  shimmerScratch.setSize(2,jmax(1,maximumBlockSize)); shimmerScratch.clear(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
- shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset();} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.channel=0; v.keyDown=false; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
+ shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset();} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0;
+ delayFadeLength=jmax(1,(int)std::round(sr*0.03)); delayFadeRemaining=0;
+ delayCurrentSamples=delayNextSamples=jlimit(1,delayBuffer.getNumSamples()-1,(int)std::round(p("delayTime")*0.001*sr)); phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.channel=0; v.keyDown=false; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
 void NoiseCraftProcessor::noteOn(int channel,int n,float vel) {
  Voice* v=nullptr;
  for(auto& x:voices) if(!x.env.isActive()){v=&x;break;}
@@ -79,11 +82,12 @@ void NoiseCraftProcessor::setSustain(int channel,bool down){
 }
 void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  ScopedNoDenormals guard; b.clear(); const int channels=b.getNumChannels(), count=b.getNumSamples();
- const int type=(int)p("type"), mode=(int)p("mode"); const float tone=p("tone");
+ const int type=(int)p("type"), mode=(int)p("mode");
+ smoothedCutoff.setTargetValue(p("cutoff")); smoothedTone.setTargetValue(p("tone"));
  smoothedLevel.setTargetValue(Decibels::decibelsToGain(p("level"))); smoothedPan.setTargetValue(p("pan"));
  smoothedWidth.setTargetValue(p("stereo")); smoothedSynthGain.setTargetValue(Decibels::decibelsToGain(p("synthLevel")));
  const bool filterOn=p("filterOn")>0.5f, lfoOn=p("lfoOn")>0.5f, reverbOn=p("reverbOn")>0.5f;
- const float baseCut=p("cutoff"), depth=p("depth"), rate=p("rate");
+ const float depth=p("depth"), rate=p("rate");
  const float continuousOffset=(p("continuousNote")-60.0f)/12.0f;
  const bool noiseOn=p("noiseOn")>0.5f, synthOn=p("synthOn")>0.5f;
  const bool bassOn=p("bassOn")>0.5f;
@@ -120,6 +124,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   }
   const float level=smoothedLevel.getNextValue(), pan=smoothedPan.getNextValue();
   const float width=smoothedWidth.getNextValue(), synthGain=smoothedSynthGain.getNextValue();
+  const float baseCut=smoothedCutoff.getNextValue(), tone=smoothedTone.getNextValue();
   if(generatorEnabled){
    if(!generatorRunning || generatorCountdown<=0){
     static constexpr int scales[4][7]={{0,3,5,7,10,12,15},{0,2,4,7,9,12,14},{0,2,3,5,7,8,10},{0,2,4,5,7,9,11}};
@@ -206,20 +211,31 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  // On bypass, invalidate history so old echoes cannot return when re-enabled.
  if(p("delayOn")>0.5f && delayBuffer.getNumSamples()>1){
   const int size=delayBuffer.getNumSamples();
-  const int delaySamples=jlimit(1,size-1,(int)std::round(p("delayTime")*0.001*sampleRate));
+  const int requestedDelay=jlimit(1,size-1,(int)std::round(p("delayTime")*0.001*sampleRate));
   const float mix=p("delayMix"), feedback=p("delayFeedback");
+  if(delayValidSamples==0){ delayCurrentSamples=delayNextSamples=requestedDelay; delayFadeRemaining=0; }
   for(int i=0;i<count;++i){
-   const int read=(delayWrite-delaySamples+size)%size;
+   // Finish an existing crossfade before applying a newer automated value.
+   if(delayFadeRemaining==0 && requestedDelay!=delayCurrentSamples){ delayNextSamples=requestedDelay; delayFadeRemaining=delayFadeLength; }
+   const int read=(delayWrite-delayCurrentSamples+size)%size;
+   const int nextRead=(delayWrite-delayNextSamples+size)%size;
+   const float blend=delayFadeRemaining>0?1.0f-(float)delayFadeRemaining/(float)delayFadeLength:0.0f;
    for(int c=0;c<channels;++c){
     const float input=b.getSample(c,i);
-    const float echo=delayValidSamples>=delaySamples?delayBuffer.getSample(c,read):0.0f;
+    const float oldEcho=delayValidSamples>=delayCurrentSamples?delayBuffer.getSample(c,read):0.0f;
+    const float newEcho=delayValidSamples>=delayNextSamples?delayBuffer.getSample(c,nextRead):0.0f;
+    const float echo=oldEcho+(newEcho-oldEcho)*blend;
     delayBuffer.setSample(c,delayWrite,input+echo*feedback);
     b.setSample(c,i,input*(1.0f-mix)+echo*mix);
    }
    delayWrite=(delayWrite+1)%size;
    delayValidSamples=jmin(size,delayValidSamples+1);
+   if(delayFadeRemaining>0 && --delayFadeRemaining==0) delayCurrentSamples=delayNextSamples;
   }
- } else delayValidSamples=0;
+ } else {
+  delayValidSamples=0; delayFadeRemaining=0;
+  if(delayBuffer.getNumSamples()>1) delayCurrentSamples=delayNextSamples=jlimit(1,delayBuffer.getNumSamples()-1,(int)std::round(p("delayTime")*0.001*sampleRate));
+ }
  if(reverbOn){ if(channels>1) reverb.processStereo(b.getWritePointer(0),b.getWritePointer(1),count); else reverb.processMono(b.getWritePointer(0),count); }
  // A parallel, octave-up granular layer feeds its own wet-only reverb.
  // Fixed-size scratch buffers are prepared off the audio thread; larger host blocks are chunked.
@@ -265,6 +281,18 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  visualPos.store(pos,std::memory_order_release);
  const float decay=std::exp(-(float)count/((float)sampleRate*0.35f));
  for(int c=0;c<2;++c) outputPeak[(size_t)c].store(jmax(peak[c],outputPeak[(size_t)c].load(std::memory_order_relaxed)*decay),std::memory_order_relaxed);
+}
+double NoiseCraftProcessor::getTailLengthSeconds() const {
+ // Conservative estimate: delay repeats to -80 dB, followed by the enabled reverbs.
+ // Continuous generation is not a finite tail and host handling varies.
+ double tail=jmax((double)p("release"),p("bassOn")>0.5f?2.0:0.0);
+ if(p("delayOn")>0.5f){
+  const double feedback=(double)p("delayFeedback"), seconds=(double)p("delayTime")*0.001;
+  tail+=seconds*(feedback>0.0?std::ceil(std::log(0.0001)/std::log(feedback)):1.0);
+ }
+ if(p("reverbOn")>0.5f) tail+=20.0;
+ if(p("shimmerOn")>0.5f) tail+=20.12;
+ return tail;
 }
 void NoiseCraftProcessor::getStateInformation(MemoryBlock& d){ if(auto xml=state.copyState().createXml()) copyXmlToBinary(*xml,d); }
 void NoiseCraftProcessor::setStateInformation(const void* d,int size){

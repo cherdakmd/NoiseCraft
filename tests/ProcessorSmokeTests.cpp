@@ -242,5 +242,31 @@ int main()
     midiTest.processBlock(mb,events); const float duringRamp=peak(mb);
     midiTest.processBlock(mb,events); const float afterRamp=peak(mb);
     ok &= check(afterRamp>0 && duringRamp<afterRamp*0.75f, "Level changes must be smoothed over time");
+    // Changing delay time must start at the previous read head rather than jump.
+    NoiseCraftProcessor delayReference, delayChanged;
+    for(auto* p : {&delayReference,&delayChanged}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+        setParameter(*p,"delayOn",1); setParameter(*p,"delayMix",1); setParameter(*p,"delayFeedback",0);
+        setParameter(*p,"delayTime",100); p->prepareToPlay(8000.0,512);
+    }
+    juce::AudioBuffer<float> ref(2,512), changed(2,512); juce::MidiBuffer refEvents, changedEvents;
+    refEvents.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    changedEvents.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    for(int i=0;i<8;++i){
+        delayReference.processBlock(ref,refEvents); delayChanged.processBlock(changed,changedEvents);
+        refEvents.clear(); changedEvents.clear();
+    }
+    setParameter(delayChanged,"delayTime",137);
+    delayReference.processBlock(ref,refEvents); delayChanged.processBlock(changed,changedEvents);
+    const float initialJump=std::abs(ref.getSample(0,0)-changed.getSample(0,0));
+    float changePeak=0;
+    for(int i=0;i<512;++i) changePeak=juce::jmax(changePeak,std::abs(ref.getSample(0,i)-changed.getSample(0,i)));
+    ok &= check(initialJump<1.0e-7f && changePeak>1.0e-5f, "Delay time changes must crossfade from the old head");
+    NoiseCraftProcessor tailTest;
+    setParameter(tailTest,"reverbOn",0); setParameter(tailTest,"shimmerOn",0); setParameter(tailTest,"delayOn",0);
+    setParameter(tailTest,"release",1);
+    const double dryTail=tailTest.getTailLengthSeconds();
+    setParameter(tailTest,"delayTime",2000); setParameter(tailTest,"delayFeedback",0.9f); setParameter(tailTest,"delayOn",1);
+    ok &= check(dryTail>=1 && tailTest.getTailLengthSeconds()>170, "Reported tail must account for long delay feedback");
     return ok ? 0 : 1;
 }

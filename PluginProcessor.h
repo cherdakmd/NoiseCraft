@@ -15,7 +15,7 @@ public:
  const juce::String getName() const override { return "NoiseCraft"; }
  bool acceptsMidi() const override { return true; }
  bool producesMidi() const override { return false; }
- double getTailLengthSeconds() const override { return 4.0; }
+ double getTailLengthSeconds() const override;
  int getNumPrograms() override { return 1; }
  int getCurrentProgram() override { return 0; }
  void setCurrentProgram(int) override {}
@@ -35,7 +35,7 @@ private:
  struct Voice { int note = -1, channel = 0; bool keyDown = false; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0, glideTarget = 0, glideMultiplier = 1; int glideRemaining = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
  std::array<bool, 16> sustainDown {};
- juce::SmoothedValue<float> smoothedLevel, smoothedPan, smoothedWidth, smoothedSynthGain;
+ juce::SmoothedValue<float> smoothedLevel, smoothedPan, smoothedWidth, smoothedSynthGain, smoothedCutoff, smoothedTone;
  std::array<Voice, 6> generatedVoices, bassVoices;
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
  bool generatorRunning = false, bassWasEnabled = false, generatorHeld = false, generatedSynthHeld = false, generatedBassHeld = false;
@@ -48,6 +48,7 @@ private:
  bool shimmerWasOn=false;
  juce::AudioBuffer<float> delayBuffer;
  int delayWrite = 0, delayValidSamples = 0;
+ int delayCurrentSamples = 1, delayNextSamples = 1, delayFadeRemaining = 0, delayFadeLength = 1;
  double sampleRate = 44100.0, phase = 0; unsigned long counter = 0;
  float p(const char* id) const { return state.getRawParameterValue(id)->load(); }
  void noteOn(int channel, int note, float velocity);
