@@ -199,5 +199,48 @@ int main()
     ok &= check(slideDiff>1.0e-5f && transitionPeak>1.0e-5f, "Legato slide must glide without a silent transition");
     setParameter(a,"generatorDensity",0); a.prepareToPlay(8000.0,512); a.processBlock(aa,empty);
     ok &= check(peak(aa)==0, "Zero density must produce rests");
+    // MIDI channels, duplicate notes and sustain should not interfere with one another.
+    NoiseCraftProcessor midiTest;
+    setParameter(midiTest,"noiseOn",0); setParameter(midiTest,"synthOn",1); setParameter(midiTest,"mode",1);
+    setParameter(midiTest,"reverbOn",0); setParameter(midiTest,"delayOn",0);
+    setParameter(midiTest,"attack",0.001f); setParameter(midiTest,"release",0.001f);
+    midiTest.prepareToPlay(44100.0,512);
+    juce::AudioBuffer<float> mb(2,512); juce::MidiBuffer events;
+    events.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    events.addEvent(juce::MidiMessage::noteOn(2,69,(juce::uint8)100),0);
+    midiTest.processBlock(mb,events); events.clear();
+    events.addEvent(juce::MidiMessage::allSoundOff(1),0);
+    events.addEvent(juce::MidiMessage::noteOff(1,69),0);
+    midiTest.processBlock(mb,events); events.clear();
+    ok &= check(peak(mb)>0, "Channel 1 note-off and panic must not stop channel 2");
+    events.addEvent(juce::MidiMessage::allSoundOff(2),0);
+    midiTest.processBlock(mb,events); events.clear();
+    ok &= check(peak(mb)==0, "Channel 2 panic must stop its notes");
+    events.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    events.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),1);
+    midiTest.processBlock(mb,events); events.clear();
+    events.addEvent(juce::MidiMessage::noteOff(1,69),0);
+    midiTest.processBlock(mb,events); events.clear();
+    ok &= check(peak(mb)>0, "A repeated note must remain held after the first note-off");
+    events.addEvent(juce::MidiMessage::allSoundOff(1),0);
+    midiTest.processBlock(mb,events); events.clear();
+    events.addEvent(juce::MidiMessage::controllerEvent(1,64,127),0);
+    events.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    midiTest.processBlock(mb,events); events.clear();
+    events.addEvent(juce::MidiMessage::noteOff(1,69),0);
+    midiTest.processBlock(mb,events); events.clear();
+    ok &= check(peak(mb)>0, "Sustain pedal must hold released notes");
+    events.addEvent(juce::MidiMessage::controllerEvent(1,64,0),0);
+    midiTest.processBlock(mb,events); events.clear();
+    ok &= check(mb.getMagnitude(0,448,64)==0, "Releasing sustain must release notes");
+
+    // A sudden level change ramps instead of jumping to the final gain in one sample.
+    setParameter(midiTest,"level",-60); midiTest.prepareToPlay(44100.0,512);
+    events.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    for(int i=0;i<4;++i){midiTest.processBlock(mb,events); events.clear();}
+    setParameter(midiTest,"level",0);
+    midiTest.processBlock(mb,events); const float duringRamp=peak(mb);
+    midiTest.processBlock(mb,events); const float afterRamp=peak(mb);
+    ok &= check(afterRamp>0 && duringRamp<afterRamp*0.75f, "Level changes must be smoothed over time");
     return ok ? 0 : 1;
 }
