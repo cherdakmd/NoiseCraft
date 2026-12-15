@@ -10,14 +10,14 @@ NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(
  addKnob("level","Level"," dB"); addKnob("tone","Tone"); addKnob("stereo","Stereo"); addKnob("pan","Pan"); addKnob("cutoff","Cutoff"," Hz"); addKnob("reverbMix","Reverb Mix"); addKnob("rate","LFO Rate"," Hz"); addKnob("depth","LFO Depth"); addKnob("attack","Attack"," s"); addKnob("decay","Decay"," s"); addKnob("sustain","Sustain"); addKnob("release","Release"," s"); addKnob("delayTime","Time"," ms"); addKnob("delayMix","Mix");
  addKnob("synthLevel","Synth dB"," dB");
  for(int n=1;n<=3;++n){ auto id=String(n); addKnob(("oscTune"+id).toRawUTF8(),"Tune"," st"); addKnob(("oscLevel"+id).toRawUTF8(),"Level"); auto& box=oscWaves[(size_t)(n-1)]; box.addItemList({"Sine","Saw","Square","Triangle"},1); box.setTooltip("Oscillator " + id + " waveform"); addAndMakeVisible(box); oscAttachments[(size_t)(n-1)]=std::make_unique<ComboAttachment>(p.state,"oscWave"+id,box); }
- addKnob("reverbSize","Room Size"); addKnob("reverbDamping","Damping"); addKnob("delayFeedback","Feedback"); addKnob("generatorInterval","Interval"," s");
+ addKnob("reverbSize","Room Size"); addKnob("reverbDamping","Damping"); addKnob("delayFeedback","Feedback"); addKnob("generatorInterval","Interval"," s"); addKnob("bassLevel","Bass dB"," dB");
  generatorRoot.addItemList({"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"},1);
  generatorScale.addItemList({"Minor Pentatonic","Major Pentatonic","Natural Minor","Major"},1);
  generatorRootLabel.setText("Root",dontSendNotification); generatorScaleLabel.setText("Scale",dontSendNotification);
  addAndMakeVisible(generatorRoot); addAndMakeVisible(generatorScale); addAndMakeVisible(generatorRootLabel); addAndMakeVisible(generatorScaleLabel);
  generatorRootAttachment=std::make_unique<ComboAttachment>(p.state,"generatorRoot",generatorRoot);
  generatorScaleAttachment=std::make_unique<ComboAttachment>(p.state,"generatorScale",generatorScale);
- addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addToggle("delayOn","Delay"); addToggle("synthOn","Synth"); addToggle("noiseOn","Noise"); addToggle("generatorOn","Auto Notes"); toggles[6]->button.setTooltip("Play a repeating melody. Requires Synth enabled and audio processing by the host."); addAndMakeVisible(generatorTab); addAndMakeVisible(synthTab); addAndMakeVisible(fxTab); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSynth=false; showFx=false; showGenerator=false; showSpectrum=false; updateSynthVisibility();}; spectrum.onClick=[this]{showSynth=false; showFx=false; showGenerator=false; showSpectrum=true; updateSynthVisibility();}; synthTab.onClick=[this]{showSynth=true; showFx=false; showGenerator=false; updateSynthVisibility();}; fxTab.onClick=[this]{showFx=true; showSynth=false; showGenerator=false; updateSynthVisibility();}; generatorTab.onClick=[this]{showGenerator=true; showSynth=false; showFx=false; updateSynthVisibility();}; updateSynthVisibility(); setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
+ addToggle("filterOn","Filter"); addToggle("reverbOn","Reverb"); addToggle("lfoOn","LFO"); addToggle("delayOn","Delay"); addToggle("synthOn","Synth"); addToggle("noiseOn","Noise"); addToggle("generatorOn","Auto Notes"); addToggle("bassOn","Bass"); toggles[6]->button.setTooltip("Play a repeating melody. Enable Synth or Bass; the host must process audio."); toggles[7]->button.setTooltip("Play a soft bass two octaves below the automatic notes."); addAndMakeVisible(generatorTab); addAndMakeVisible(synthTab); addAndMakeVisible(fxTab); addAndMakeVisible(waveform); addAndMakeVisible(spectrum); waveform.setClickingTogglesState(false); spectrum.setClickingTogglesState(false); waveform.setToggleState(true,dontSendNotification); waveform.onClick=[this]{showSynth=false; showFx=false; showGenerator=false; showSpectrum=false; updateSynthVisibility();}; spectrum.onClick=[this]{showSynth=false; showFx=false; showGenerator=false; showSpectrum=true; updateSynthVisibility();}; synthTab.onClick=[this]{showSynth=true; showFx=false; showGenerator=false; updateSynthVisibility();}; fxTab.onClick=[this]{showFx=true; showSynth=false; showGenerator=false; updateSynthVisibility();}; generatorTab.onClick=[this]{showGenerator=true; showSynth=false; showFx=false; updateSynthVisibility();}; updateSynthVisibility(); setSize(1100,760); setResizable(true,true); setResizeLimits(900,700,1500,1100); startTimerHz(30); }
 NoiseCraftEditor::~NoiseCraftEditor(){stopTimer(); setLookAndFeel(nullptr);}
 void NoiseCraftEditor::addKnob(const char* id,const char* title,const char* suffix){auto k=std::make_unique<Knob>(); k->slider.setSliderStyle(Slider::RotaryHorizontalVerticalDrag); k->slider.setTextBoxStyle(Slider::TextBoxBelow,false,(String(id).startsWith("delay")?58:86),20); k->slider.setTextValueSuffix(suffix); k->label.setText(title,dontSendNotification); k->label.setJustificationType(Justification::centred); k->label.setColour(Label::textColourId,Colour(0xffeeebf7)); addAndMakeVisible(k->slider); addAndMakeVisible(k->label); k->attachment=std::make_unique<SliderAttachment>(processor.state,id,k->slider); if(auto* param=processor.state.getParameter(id)) k->slider.setDoubleClickReturnValue(true,param->convertFrom0to1(param->getDefaultValue())); k->slider.setTooltip(String(title) + " - double-click to reset"); knobs.push_back(std::move(k)); }
 void NoiseCraftEditor::addToggle(const char* id,const char* title){auto t=std::make_unique<Toggle>(); t->button.setButtonText(title); t->button.setTooltip(String("Enable ") + title); addAndMakeVisible(t->button); t->attachment=std::make_unique<ButtonAttachment>(processor.state,id,t->button); toggles.push_back(std::move(t));}
@@ -27,8 +27,8 @@ void NoiseCraftEditor::updateSynthVisibility(){
  synthTab.setToggleState(showSynth,dontSendNotification); fxTab.setToggleState(showFx,dontSendNotification); generatorTab.setToggleState(showGenerator,dontSendNotification);
  generatorRoot.setVisible(showGenerator); generatorScale.setVisible(showGenerator);
  generatorRootLabel.setVisible(showGenerator); generatorScaleLabel.setVisible(showGenerator);
- knobs[24]->slider.setVisible(showGenerator); knobs[24]->label.setVisible(showGenerator);
- toggles[6]->button.setVisible(showGenerator);
+ for(int i=24;i<=25;++i){knobs[(size_t)i]->slider.setVisible(showGenerator); knobs[(size_t)i]->label.setVisible(showGenerator);}
+ toggles[6]->button.setVisible(showGenerator); toggles[7]->button.setVisible(showGenerator);
  for(int i=21;i<24;++i){knobs[(size_t)i]->slider.setVisible(showFx); knobs[(size_t)i]->label.setVisible(showFx);}
  for(int i=14;i<21;++i){knobs[(size_t)i]->slider.setVisible(showSynth); knobs[(size_t)i]->label.setVisible(showSynth);}
  for(auto& box:oscWaves) box.setVisible(showSynth);
@@ -54,6 +54,7 @@ void NoiseCraftEditor::timerCallback(){
  for(int i=8;i<12;++i) enableKnob(i,selectedMode!=0 || synthEnabled);
  for(int i=14;i<21;++i) enableKnob(i,synthEnabled);
  for(auto& box:oscWaves) box.setEnabled(synthEnabled);
+ enableKnob(25,toggles[7]->button.getToggleState());
  repaint(graphCard); repaint(scopeCard); repaint(meterArea);
 }
 void NoiseCraftEditor::resized(){
@@ -106,12 +107,12 @@ void NoiseCraftEditor::resized(){
  }
  if(showGenerator){
   auto area=graph.reduced(8); auto left=area.removeFromLeft(jmax(105,area.getWidth()/5));
-  toggles[6]->button.setBounds(left.removeFromTop(28)); toggles[4]->button.setBounds(left.removeFromTop(28));
-  auto rootArea=area.removeFromLeft(area.getWidth()/3).reduced(5,0);
+  toggles[6]->button.setBounds(left.removeFromTop(25)); toggles[4]->button.setBounds(left.removeFromTop(25)); toggles[7]->button.setBounds(left.removeFromTop(25));
+  auto rootArea=area.removeFromLeft(area.getWidth()/4).reduced(5,0);
   generatorRootLabel.setBounds(rootArea.removeFromTop(22)); generatorRoot.setBounds(rootArea.removeFromTop(28));
-  auto scaleArea=area.removeFromLeft(area.getWidth()/2).reduced(5,0);
+  auto scaleArea=area.removeFromLeft(area.getWidth()/3).reduced(5,0);
   generatorScaleLabel.setBounds(scaleArea.removeFromTop(22)); generatorScale.setBounds(scaleArea.removeFromTop(28));
-  placeKnob(24,area);
+  placeKnob(24,area.removeFromLeft(area.getWidth()/2)); placeKnob(25,area);
  }
  r.removeFromTop(10);
  auto bottom=r;

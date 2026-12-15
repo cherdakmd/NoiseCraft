@@ -33,9 +33,9 @@ private:
  struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };
  struct Voice { int note = -1; float velocity = 0; juce::ADSR env; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
- std::array<Voice, 6> generatedVoices;
+ std::array<Voice, 6> generatedVoices, bassVoices;
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
- bool generatorRunning = false;
+ bool generatorRunning = false, bassWasEnabled = false;
  Noise continuous[2]; float contFilter[2] {};
  juce::Random random; juce::Reverb reverb;
  juce::AudioBuffer<float> delayBuffer;

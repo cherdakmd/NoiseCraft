@@ -89,6 +89,19 @@ int main()
     processor.processBlock(buffer, midi);
     midi.clear();
     ok &= check(peak(buffer) == 0, "Stopped generator and manual notes must fall silent");
+    // Bass must play without the synth or noise layers, then fade after stopping.
+    setParameter(processor, "synthOn", 0);
+    setParameter(processor, "bassOn", 1);
+    setParameter(processor, "bassLevel", -6);
+    setParameter(processor, "generatorOn", 1);
+    processor.prepareToPlay(44100.0, 512);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Auto bass must play without synth or noise");
+    setParameter(processor, "generatorOn", 0);
+    for(int i=0;i<180;++i) processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) == 0, "Bass release must eventually fall silent");
+    setParameter(processor, "bassOn", 0);
+    setParameter(processor, "synthOn", 1);
     // Capture two repeats from an isolated synth note and verify the feedback ratio.
     setParameter(processor, "delayOn", 1);
     setParameter(processor, "delayFeedback", 0.6f);
@@ -124,5 +137,7 @@ int main()
                 && restored.state.getRawParameterValue("generatorScale")->load() == 2.0f
                 && restored.state.getRawParameterValue("generatorInterval")->load() == 2.0f,
                 "Generator settings must survive save and restore");
+    ok &= check(std::abs(restored.state.getRawParameterValue("bassLevel")->load() + 6.0f) < 0.01f,
+                "Bass level must survive save and restore");
     return ok ? 0 : 1;
 }
