@@ -285,18 +285,44 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
+                    && target.state.getRawParameterValue("synthFilterOn")->load()==0
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
                     && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
                     "Older states must keep existing values and default missing parameters");
     }
+    // Compare filter types on the same 440 Hz synth note after settling.
+    NoiseCraftProcessor bypass, lowpass, highpass, envFilter;
+    for(auto* p : {&bypass,&lowpass,&highpass,&envFilter}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1);
+        setParameter(*p,"reverbOn",0); setParameter(*p,"delayOn",0); setParameter(*p,"shimmerOn",0);
+        setParameter(*p,"synthFilterCutoff",200); setParameter(*p,"synthFilterResonance",0);
+        setParameter(*p,"synthFilterSustain",1); setParameter(*p,"synthFilterAttack",0.001f);
+        setParameter(*p,"synthFilterDecay",0.001f); setParameter(*p,"sustain",1);
+    }
+    setParameter(lowpass,"synthFilterOn",1); setParameter(highpass,"synthFilterOn",1);
+    setParameter(highpass,"synthFilterType",2); setParameter(envFilter,"synthFilterOn",1);
+    setParameter(envFilter,"synthFilterAmount",4);
+    for(auto* p : {&bypass,&lowpass,&highpass,&envFilter}) p->prepareToPlay(44100.0,512);
+    juce::AudioBuffer<float> ba(2,512), bl(2,512), bh(2,512), be(2,512);
+    juce::MidiBuffer filterMidi;
+    filterMidi.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    for(int block=0;block<60;++block){
+        bypass.processBlock(ba,filterMidi); lowpass.processBlock(bl,filterMidi);
+        highpass.processBlock(bh,filterMidi); envFilter.processBlock(be,filterMidi); filterMidi.clear();
+    }
+    const float dryRms=ba.getRMSLevel(0,0,512), lowRms=bl.getRMSLevel(0,0,512);
+    ok &= check(dryRms>0 && lowRms<dryRms*0.4f && bh.getRMSLevel(0,0,512)>dryRms*0.6f,
+                "Synth low-pass and high-pass must have distinct frequency responses");
+    ok &= check(be.getRMSLevel(0,0,512)>lowRms*2.0f,
+                "Filter envelope amount must modulate synth cutoff");
     return ok ? 0 : 1;
 }

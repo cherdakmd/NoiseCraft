@@ -26,6 +26,8 @@ int main(int argc, char** argv)
     setParameter(p,"generatorOn",1); setParameter(p,"bassOn",1); setParameter(p,"generatorInterval",2);
     setParameter(p,"generatorRandom",0.7f); setParameter(p,"generatorDensity",0.8f);
     setParameter(p,"generatorLength",1); setParameter(p,"generatorSlide",1);
+    setParameter(p,"synthFilterOn",1); setParameter(p,"synthFilterCutoff",2500);
+    setParameter(p,"synthFilterResonance",0.5f); setParameter(p,"synthFilterAmount",2);
     setParameter(p,"oscLevel2",0.5f); setParameter(p,"oscLevel3",0.3f);
     setParameter(p,"delayOn",1); setParameter(p,"delayTime",350); setParameter(p,"delayMix",0.3f);
     setParameter(p,"delayFeedback",0.6f); setParameter(p,"reverbOn",1); setParameter(p,"reverbSize",0.8f);
