@@ -139,5 +139,36 @@ int main()
                 "Generator settings must survive save and restore");
     ok &= check(std::abs(restored.state.getRawParameterValue("bassLevel")->load() + 6.0f) < 0.01f,
                 "Bass level must survive save and restore");
+    // Compare a dry synth with the same synth plus the parallel shimmer, including
+    // host blocks larger than the expected maximum passed to prepareToPlay.
+    NoiseCraftProcessor dry, shimmering;
+    for(auto* p : {&dry, &shimmering}) {
+        setParameter(*p, "noiseOn", 0); setParameter(*p, "synthOn", 1);
+        setParameter(*p, "reverbOn", 0); setParameter(*p, "delayOn", 0);
+        setParameter(*p, "synthLevel", 0); p->prepareToPlay(44100.0, 64);
+    }
+    setParameter(shimmering, "shimmerOn", 1);
+    setParameter(shimmering, "shimmerMix", 0.5f);
+    juce::AudioBuffer<float> dryBuffer(2,512), wetBuffer(2,512);
+    juce::MidiBuffer dryMidi, wetMidi;
+    dryMidi.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    wetMidi.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    float maxDifference=0;
+    bool finite=true;
+    for(int block=0;block<150;++block){
+        dry.processBlock(dryBuffer,dryMidi); shimmering.processBlock(wetBuffer,wetMidi);
+        dryMidi.clear(); wetMidi.clear();
+        for(int i=0;i<512;++i){
+            const float a=dryBuffer.getSample(0,i), b=wetBuffer.getSample(0,i);
+            finite &= std::isfinite(b);
+            maxDifference=juce::jmax(maxDifference,std::abs(a-b));
+        }
+    }
+    ok &= check(finite && maxDifference>1.0e-6f, "Shimmer must add a finite wet signal");
+    setParameter(shimmering, "shimmerOn", 0);
+    dry.processBlock(dryBuffer,dryMidi); shimmering.processBlock(wetBuffer,wetMidi);
+    float bypassDifference=0;
+    for(int i=0;i<512;++i) bypassDifference=juce::jmax(bypassDifference,std::abs(dryBuffer.getSample(0,i)-wetBuffer.getSample(0,i)));
+    ok &= check(bypassDifference<1.0e-6f, "Shimmer bypass must leave the dry signal unchanged");
     return ok ? 0 : 1;
 }

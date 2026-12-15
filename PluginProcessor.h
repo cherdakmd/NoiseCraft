@@ -37,7 +37,11 @@ private:
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
  bool generatorRunning = false, bassWasEnabled = false;
  Noise continuous[2]; float contFilter[2] {};
- juce::Random random; juce::Reverb reverb;
+ juce::Random random; juce::Reverb reverb, shimmerReverb;
+ juce::AudioBuffer<float> shimmerRing, shimmerScratch;
+ int shimmerWrite=0, shimmerValid=0, shimmerWindow=0;
+ double shimmerPhase=0.0;
+ bool shimmerWasOn=false;
  juce::AudioBuffer<float> delayBuffer;
  int delayWrite = 0, delayValidSamples = 0;
  double sampleRate = 44100.0, phase = 0; unsigned long counter = 0;

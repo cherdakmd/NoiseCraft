@@ -13,6 +13,7 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  value("level","Level",-60,0,0.1f,-12); value("tone","Tone",0,1,0.01f,0.5f); value("stereo","Stereo",0,1,0.01f,1); value("pan","Pan",-1,1,0.01f,0);
  toggle("filterOn","Filter",true); value("cutoff","Cutoff",50,20000,1,12000);
  toggle("reverbOn","Reverb",true); value("reverbMix","Reverb Mix",0,1,0.01f,0.3f); value("reverbSize","Reverb Size",0,1,0.01f,0.5f); value("reverbDamping","Reverb Damping",0,1,0.01f,0.5f);
+ toggle("shimmerOn","Shimmer",false); value("shimmerMix","Shimmer Mix",0,1,0.01f,0.25f);
  toggle("delayOn","Delay",false); value("delayTime","Delay Time",20,2000,1,350); value("delayMix","Delay Mix",0,1,0.01f,0.3f); value("delayFeedback","Delay Feedback",0,0.9f,0.01f,0.35f);
  toggle("noiseOn","Noise Layer",true); toggle("synthOn","Synth Layer",false); value("synthLevel","Synth Level",-60,0,0.1f,-6);
  for(int n=1;n<=3;++n) { auto id=String(n); choice(("oscWave"+id).toRawUTF8(),("Oscillator "+id+" Wave").toRawUTF8(),{"Sine","Saw","Square","Triangle"},0); value(("oscTune"+id).toRawUTF8(),("Oscillator "+id+" Tune").toRawUTF8(),-24,24,1,0); value(("oscLevel"+id).toRawUTF8(),("Oscillator "+id+" Level").toRawUTF8(),0,1,0.01f,n==1?1.0f:0.0f); }
@@ -34,7 +35,10 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  pink[0]=0.99886f*pink[0]+w*0.0555179f; pink[1]=0.99332f*pink[1]+w*0.0750759f; pink[2]=0.969f*pink[2]+w*0.153852f; pink[3]=0.8665f*pink[3]+w*0.3104856f; pink[4]=0.55f*pink[4]+w*0.5329522f; pink[5]=-0.7616f*pink[5]-w*0.016898f;
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
-void NoiseCraftProcessor::prepareToPlay(double sr,int) { sampleRate=sr; for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset();} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
+void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sampleRate=sr;
+ shimmerWindow=jmax(2,(int)std::ceil(sr*0.12)); shimmerRing.setSize(2,shimmerWindow+2); shimmerRing.clear();
+ shimmerScratch.setSize(2,jmax(1,maximumBlockSize)); shimmerScratch.clear(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
+ shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset();} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0; phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.note=-1; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
 void NoiseCraftProcessor::noteOn(int n,float vel) { Voice* v=nullptr; for(auto& x:voices) if(!x.env.isActive()){v=&x;break;} if(!v) v=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){return a.age<b.age;}); v->env.reset(); v->note=n; v->velocity=vel; v->frequency=MidiMessage::getMidiNoteInHertz(n); for(auto& phaseValue:v->oscPhase) phaseValue=0; v->age=++counter; v->filter[0]=v->filter[1]=0; v->env.noteOn(); }
 void NoiseCraftProcessor::noteOff(int n) { for(auto& v:voices) if(v.note==n && v.env.isActive()) v.env.noteOff(); }
 void NoiseCraftProcessor::allNotesOff(){ for(auto& v:voices) if(v.env.isActive()) v.env.noteOff(); }
@@ -145,6 +149,42 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   }
  } else delayValidSamples=0;
  if(reverbOn){ if(channels>1) reverb.processStereo(b.getWritePointer(0),b.getWritePointer(1),count); else reverb.processMono(b.getWritePointer(0),count); }
+ // A parallel, octave-up granular layer feeds its own wet-only reverb.
+ // Fixed-size scratch buffers are prepared off the audio thread; larger host blocks are chunked.
+ const bool shimmerOn=p("shimmerOn")>0.5f;
+ if(shimmerOn && shimmerRing.getNumSamples()>2 && shimmerScratch.getNumSamples()>0){
+  Reverb::Parameters sp; sp.roomSize=0.85f; sp.damping=0.35f; sp.wetLevel=1.0f; sp.dryLevel=0.0f; sp.width=1.0f; shimmerReverb.setParameters(sp);
+  const int ringSize=shimmerRing.getNumSamples(); const float amount=p("shimmerMix");
+  for(int offset=0;offset<count;){
+   const int chunk=jmin(shimmerScratch.getNumSamples(),count-offset);
+   for(int i=0;i<chunk;++i){
+    const double p1=shimmerPhase, p2=std::fmod(p1+0.5,1.0);
+    const float weight=(float)(0.5-0.5*std::cos(MathConstants<double>::twoPi*p1));
+    for(int c=0;c<channels;++c){
+     shimmerRing.setSample(c,shimmerWrite,b.getSample(c,offset+i));
+     auto readHead=[&](double headPhase){
+      const double delay=(1.0-headPhase)*shimmerWindow;
+      if(delay>shimmerValid) return 0.0f;
+      double position=(double)shimmerWrite-delay; if(position<0) position+=ringSize;
+      const int a=(int)position, next=(a+1)%ringSize; const float frac=(float)(position-a);
+      return shimmerRing.getSample(c,a)*(1.0f-frac)+shimmerRing.getSample(c,next)*frac;
+     };
+     shimmerScratch.setSample(c,i,readHead(p1)*weight+readHead(p2)*(1.0f-weight));
+    }
+    shimmerWrite=(shimmerWrite+1)%ringSize; shimmerValid=jmin(ringSize-1,shimmerValid+1);
+    shimmerPhase+=1.0/shimmerWindow; if(shimmerPhase>=1.0) shimmerPhase-=1.0;
+   }
+   if(channels>1) shimmerReverb.processStereo(shimmerScratch.getWritePointer(0),shimmerScratch.getWritePointer(1),chunk);
+   else shimmerReverb.processMono(shimmerScratch.getWritePointer(0),chunk);
+   for(int c=0;c<channels;++c) b.addFrom(c,offset,shimmerScratch,c,0,chunk,amount);
+   offset+=chunk;
+  }
+  shimmerWasOn=true;
+ } else if(shimmerWasOn){
+  // Discard stale pitch and reverb history on bypass so it cannot reappear later.
+  shimmerReverb.reset(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
+ }
+
  int pos=visualPos.load(std::memory_order_relaxed); float peak[2]{};
  for(int i=0;i<count;++i){ float left=b.getSample(0,i), right=channels>1?b.getSample(1,i):left;
   visual[(size_t)pos].store(left,std::memory_order_relaxed); visualRight[(size_t)pos].store(right,std::memory_order_relaxed);
@@ -160,7 +200,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
+  const char* added[]={"shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }
