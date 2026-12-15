@@ -14,6 +14,8 @@ private:
  class Theme : public juce::LookAndFeel_V4 { public: Theme(); void drawRotarySlider(juce::Graphics&,int,int,int,int,float,float,float,juce::Slider&) override; } theme;
  NoiseCraftProcessor& processor;
  std::vector<std::unique_ptr<Knob>> knobs; std::vector<std::unique_ptr<Toggle>> toggles;
+ juce::HyperlinkButton telegramLink {"Telegram", juce::URL("https://t.me/cherdakmd")};
+ juce::HyperlinkButton websiteLink {"chrdk.space", juce::URL("https://chrdk.space")};
  juce::ComboBox type,mode,continuousNote; juce::Label noteLabel; juce::TooltipWindow tooltips {this, 600}; std::unique_ptr<ComboAttachment> typeAttachment,modeAttachment,noteAttachment;
  juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}, fxTab{"Space FX"}; bool showSpectrum=false, showSynth=false, showFx=false;
  std::array<juce::ComboBox,3> oscWaves;

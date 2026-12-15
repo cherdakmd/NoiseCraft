@@ -3,6 +3,9 @@ using namespace juce;
 NoiseCraftEditor::Theme::Theme(){ setColour(Slider::textBoxTextColourId,Colour(0xffe9e6f4)); setColour(Slider::textBoxOutlineColourId,Colours::transparentBlack); setColour(ComboBox::backgroundColourId,Colour(0xff252733)); setColour(ComboBox::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::textColourId,Colour(0xffeeeafa)); setColour(ToggleButton::tickColourId,Colour(0xffbfb1e3)); setColour(TextButton::buttonOnColourId,Colour(0xff625878)); }
 void NoiseCraftEditor::Theme::drawRotarySlider(Graphics& g,int x,int y,int w,int h,float pos,float start,float end,Slider&) { float d=(float)jmin(w,h)-12, cx=(float)x+w*0.5f, cy=(float)y+h*0.5f, r=d*0.5f; Rectangle<float> circle(cx-r,cy-r,d,d); g.setColour(Colour(0xff22242e)); g.fillEllipse(circle); Path track; track.addCentredArc(cx,cy,r-3,r-3,0,start,end,true); g.setColour(Colour(0xff51505f)); g.strokePath(track,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); Path active; active.addCentredArc(cx,cy,r-3,r-3,0,start,start+pos*(end-start),true); g.setColour(Colour(0xffbcb0df)); g.strokePath(active,PathStrokeType(6,PathStrokeType::curved,PathStrokeType::rounded)); float a=start+pos*(end-start); g.drawLine(cx,cy,cx+std::sin(a)*r*0.66f,cy-std::cos(a)*r*0.66f,2); }
 NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(p),processor(p){ setLookAndFeel(&theme);
+ addAndMakeVisible(telegramLink); addAndMakeVisible(websiteLink);
+ telegramLink.setColour(HyperlinkButton::textColourId,Colour(0xffc6b8ed)); websiteLink.setColour(HyperlinkButton::textColourId,Colour(0xffc6b8ed));
+ telegramLink.setTooltip("Open t.me/cherdakmd in your browser"); websiteLink.setTooltip("Open chrdk.space in your browser");
  type.addItemList({"White Noise","Pink Noise","Brown Noise"},1); mode.addItemList({"Continuous","MIDI","Continuous + MIDI"},1); for(int n=0;n<128;++n) continuousNote.addItem(MidiMessage::getMidiNoteName(n,true,true,4),n+1); addAndMakeVisible(continuousNote); noteLabel.setText("Note",dontSendNotification); noteLabel.setJustificationType(Justification::centredRight); addAndMakeVisible(noteLabel); continuousNote.setTooltip("Sets the filter tracking note for continuous noise. C4 is neutral."); mode.setTooltip("Choose continuous noise, MIDI notes, or both layers."); noteAttachment=std::make_unique<ComboAttachment>(p.state,"continuousNote",continuousNote); addAndMakeVisible(type); addAndMakeVisible(mode); typeAttachment=std::make_unique<ComboAttachment>(p.state,"type",type); modeAttachment=std::make_unique<ComboAttachment>(p.state,"mode",mode);
  addKnob("level","Level"," dB"); addKnob("tone","Tone"); addKnob("stereo","Stereo"); addKnob("pan","Pan"); addKnob("cutoff","Cutoff"," Hz"); addKnob("reverbMix","Reverb Mix"); addKnob("rate","LFO Rate"," Hz"); addKnob("depth","LFO Depth"); addKnob("attack","Attack"," s"); addKnob("decay","Decay"," s"); addKnob("sustain","Sustain"); addKnob("release","Release"," s"); addKnob("delayTime","Time"," ms"); addKnob("delayMix","Mix");
  addKnob("synthLevel","Synth dB"," dB");
@@ -44,6 +47,8 @@ void NoiseCraftEditor::timerCallback(){
 }
 void NoiseCraftEditor::resized(){
  auto r=getLocalBounds().reduced(20);
+ auto footer=r.removeFromBottom(22);
+ websiteLink.setBounds(footer.removeFromRight(110)); telegramLink.setBounds(footer.removeFromRight(90));
  auto header=r.removeFromTop(72);
  type.setBounds(header.removeFromRight(170).reduced(4,18));
  mode.setBounds(header.removeFromRight(190).reduced(4,18));
