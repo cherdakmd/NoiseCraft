@@ -17,7 +17,9 @@ private:
  juce::HyperlinkButton telegramLink {"Telegram", juce::URL("https://t.me/cherdakmd")};
  juce::HyperlinkButton websiteLink {"chrdk.space", juce::URL("https://chrdk.space")};
  juce::ComboBox type,mode,continuousNote; juce::Label noteLabel; juce::TooltipWindow tooltips {this, 600}; std::unique_ptr<ComboAttachment> typeAttachment,modeAttachment,noteAttachment;
- juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}, fxTab{"Space FX"}; bool showSpectrum=false, showSynth=false, showFx=false;
+ juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}, fxTab{"Space FX"}, generatorTab{"Auto Notes"}; bool showSpectrum=false, showSynth=false, showFx=false, showGenerator=false;
+ juce::ComboBox generatorRoot, generatorScale; juce::Label generatorRootLabel, generatorScaleLabel;
+ std::unique_ptr<ComboAttachment> generatorRootAttachment, generatorScaleAttachment;
  std::array<juce::ComboBox,3> oscWaves;
  std::array<std::unique_ptr<ComboAttachment>,3> oscAttachments;
  void updateSynthVisibility();

@@ -70,6 +70,25 @@ int main()
     processor.processBlock(buffer, midi);
     ok &= check(peak(buffer) == 0, "All Sound Off must stop the synth");
     midi.clear();
+    // The internal generator must work without MIDI and must not stop manual voices.
+    setParameter(processor, "release", 0.001f);
+    setParameter(processor, "generatorOn", 1);
+    setParameter(processor, "generatorInterval", 2);
+    setParameter(processor, "generatorRoot", 3);
+    setParameter(processor, "generatorScale", 2);
+    processor.prepareToPlay(44100.0, 512);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Internal generator must play without external MIDI");
+    midi.addEvent(juce::MidiMessage::noteOn(1, 69, (juce::uint8) 100), 0);
+    processor.processBlock(buffer, midi);
+    midi.clear();
+    setParameter(processor, "generatorOn", 0);
+    processor.processBlock(buffer, midi);
+    ok &= check(peak(buffer) > 0, "Stopping auto notes must not stop a held manual MIDI note");
+    midi.addEvent(juce::MidiMessage::allSoundOff(1), 0);
+    processor.processBlock(buffer, midi);
+    midi.clear();
+    ok &= check(peak(buffer) == 0, "Stopped generator and manual notes must fall silent");
     // Capture two repeats from an isolated synth note and verify the feedback ratio.
     setParameter(processor, "delayOn", 1);
     setParameter(processor, "delayFeedback", 0.6f);
@@ -101,5 +120,9 @@ int main()
                 && std::abs(restored.state.getRawParameterValue("reverbSize")->load() - 0.8f) < 0.001f
                 && std::abs(restored.state.getRawParameterValue("reverbDamping")->load() - 0.3f) < 0.001f,
                 "Space FX settings must survive save and restore");
+    ok &= check(restored.state.getRawParameterValue("generatorRoot")->load() == 3.0f
+                && restored.state.getRawParameterValue("generatorScale")->load() == 2.0f
+                && restored.state.getRawParameterValue("generatorInterval")->load() == 2.0f,
+                "Generator settings must survive save and restore");
     return ok ? 0 : 1;
 }
