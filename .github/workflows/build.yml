@@ -27,14 +27,14 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          cmake --build build --config Release --target NoiseCraftTests *> test-build.log
+          cmake --build build --config Release --target NoiseCraftTests NoiseCraftSoak *> test-build.log
           $code = $LASTEXITCODE
           Get-Content test-build.log
           if ($code -ne 0) {
             Get-Content test-build.log | Select-Object -Last 40 | ForEach-Object { Write-Output "::error::$_" }
             exit $code
           }
-          ctest --test-dir build -C Release --output-on-failure *> test.log
+          ctest --test-dir build -C Release --verbose *> test.log
           $code = $LASTEXITCODE
           Get-Content test.log
           if ($code -ne 0) {

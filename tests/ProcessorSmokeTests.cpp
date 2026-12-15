@@ -2,6 +2,12 @@
 #include <cmath>
 #include <iostream>
 
+// Expose JUCE's binary state helpers only to the migration test.
+struct StateAccess : NoiseCraftProcessor {
+    using juce::AudioProcessor::getXmlFromBinary;
+    using juce::AudioProcessor::copyXmlToBinary;
+};
+
 static void setParameter(NoiseCraftProcessor& processor, const char* id, float value)
 {
     auto* parameter = processor.state.getParameter(id);
@@ -268,5 +274,29 @@ int main()
     const double dryTail=tailTest.getTailLengthSeconds();
     setParameter(tailTest,"delayTime",2000); setParameter(tailTest,"delayFeedback",0.9f); setParameter(tailTest,"delayOn",1);
     ok &= check(dryTail>=1 && tailTest.getTailLengthSeconds()>170, "Reported tail must account for long delay feedback");
+    // Simulate a project saved before synth, shimmer and generator controls existed.
+    StateAccess oldSource;
+    setParameter(oldSource,"level",-21);
+    juce::MemoryBlock oldBinary;
+    oldSource.getStateInformation(oldBinary);
+    auto oldXml=StateAccess::getXmlFromBinary(oldBinary.getData(),(int)oldBinary.getSize());
+    ok &= check(oldXml!=nullptr, "Saved state must contain valid XML");
+    if(oldXml!=nullptr){
+        auto legacy=juce::ValueTree::fromXml(*oldXml);
+        for(int i=legacy.getNumChildren()-1;i>=0;--i){
+            const auto id=legacy.getChild(i).getProperty("id").toString();
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength") legacy.removeChild(i,nullptr);
+        }
+        juce::MemoryBlock legacyBinary;
+        if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
+        StateAccess target;
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f);
+        target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
+        ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
+                    && target.state.getRawParameterValue("shimmerOn")->load()==0
+                    && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
+                    && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
+                    "Older states must keep existing values and default missing parameters");
+    }
     return ok ? 0 : 1;
 }
