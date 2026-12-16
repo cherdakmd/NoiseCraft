@@ -285,18 +285,19 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
                     && target.state.getRawParameterValue("synthFilterOn")->load()==0
                     && target.state.getRawParameterValue("modOn1")->load()==0
                     && target.state.getRawParameterValue("modOn2")->load()==0
+                    && std::abs(target.state.getRawParameterValue("oscPan1")->load())<0.001f
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
                     && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
                     "Older states must keep existing values and default missing parameters");
@@ -357,5 +358,24 @@ int main()
     }
     ok &= check(ampDiff>1.0e-5f && panDiff>1.0e-5f && filterDiff>1.0e-5f && lfo2Diff>1.0e-5f,
                 "Both synth LFOs must modulate their chosen destinations");
+    // Oscillator fine tuning, initial phase and stereo placement (including filter).
+    NoiseCraftProcessor oscBase, oscFine, oscPhase, oscLeft;
+    for(auto* p : {&oscBase,&oscFine,&oscPhase,&oscLeft}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+        setParameter(*p,"delayOn",0); setParameter(*p,"shimmerOn",0); setParameter(*p,"sustain",1);
+    }
+    setParameter(oscFine,"oscFine1",100); setParameter(oscPhase,"oscPhase1",0.25f);
+    setParameter(oscLeft,"oscPan1",-1); setParameter(oscLeft,"synthFilterOn",1);
+    for(auto* p : {&oscBase,&oscFine,&oscPhase,&oscLeft}) p->prepareToPlay(44100.0,512);
+    juce::AudioBuffer<float> ob(2,512), of(2,512), op(2,512), ol(2,512); juce::MidiBuffer om;
+    om.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    oscBase.processBlock(ob,om); oscFine.processBlock(of,om); oscPhase.processBlock(op,om); oscLeft.processBlock(ol,om);
+    float fineDiff=0;
+    for(int i=0;i<512;++i) fineDiff=juce::jmax(fineDiff,std::abs(ob.getSample(0,i)-of.getSample(0,i)));
+    ok &= check(fineDiff>1.0e-5f, "Oscillator fine tuning must change pitch");
+    ok &= check(std::abs(op.getSample(0,0))>1.0e-7f && std::abs(ob.getSample(0,0))<1.0e-7f,
+                "Oscillator initial phase must affect the start of a note");
+    ok &= check(ol.getMagnitude(0,0,512)>1.0e-5f && ol.getMagnitude(1,0,512)<1.0e-7f,
+                "Oscillator pan must survive the stereo synth filter");
     return ok ? 0 : 1;
 }

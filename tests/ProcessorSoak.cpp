@@ -31,6 +31,8 @@ int main(int argc, char** argv)
     setParameter(p,"modOn1",1); setParameter(p,"modRate1",0.1f); setParameter(p,"modDepth1",0.5f);
     setParameter(p,"modOn2",1); setParameter(p,"modDest2",2); setParameter(p,"modDepth2",0.5f);
     setParameter(p,"oscLevel2",0.5f); setParameter(p,"oscLevel3",0.3f);
+    setParameter(p,"oscFine2",-8); setParameter(p,"oscFine3",9);
+    setParameter(p,"oscPan2",-0.6f); setParameter(p,"oscPan3",0.6f);
     setParameter(p,"delayOn",1); setParameter(p,"delayTime",350); setParameter(p,"delayMix",0.3f);
     setParameter(p,"delayFeedback",0.6f); setParameter(p,"reverbOn",1); setParameter(p,"reverbSize",0.8f);
     setParameter(p,"shimmerOn",1); setParameter(p,"shimmerMix",0.2f);

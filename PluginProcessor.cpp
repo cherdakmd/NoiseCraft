@@ -17,6 +17,11 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  toggle("delayOn","Delay",false); value("delayTime","Delay Time",20,2000,1,350); value("delayMix","Delay Mix",0,1,0.01f,0.3f); value("delayFeedback","Delay Feedback",0,0.9f,0.01f,0.35f);
  toggle("noiseOn","Noise Layer",true); toggle("synthOn","Synth Layer",false); value("synthLevel","Synth Level",-60,0,0.1f,-6);
  for(int n=1;n<=3;++n) { auto id=String(n); choice(("oscWave"+id).toRawUTF8(),("Oscillator "+id+" Wave").toRawUTF8(),{"Sine","Saw","Square","Triangle"},0); value(("oscTune"+id).toRawUTF8(),("Oscillator "+id+" Tune").toRawUTF8(),-24,24,1,0); value(("oscLevel"+id).toRawUTF8(),("Oscillator "+id+" Level").toRawUTF8(),0,1,0.01f,n==1?1.0f:0.0f); }
+ for(int n=1;n<=3;++n){ const auto id=String(n);
+  value(("oscFine"+id).toRawUTF8(),("Oscillator "+id+" Fine").toRawUTF8(),-100,100,0.1f,0);
+  value(("oscPhase"+id).toRawUTF8(),("Oscillator "+id+" Phase").toRawUTF8(),0,1,0.01f,0);
+  value(("oscPan"+id).toRawUTF8(),("Oscillator "+id+" Pan").toRawUTF8(),-1,1,0.01f,0);
+ }
  toggle("synthFilterOn","Synth Filter",false);
  choice("synthFilterType","Synth Filter Type",{"Low Pass","Band Pass","High Pass"},0);
  value("synthFilterCutoff","Synth Filter Cutoff",30,20000,1,12000);
@@ -66,19 +71,20 @@ void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sample
  initialise(smoothedSfAmount,p("synthFilterAmount")); initialise(smoothedSfMix,p("synthFilterOn")>0.5f?1.0f:0.0f);
  modPhase.fill(0.0); initialise(modDepth[0],p("modOn1")>0.5f?p("modDepth1"):0.0f);
  initialise(modDepth[1],p("modOn2")>0.5f?p("modDepth2"):0.0f);
+ initialise(oscPanSmoothed[0],p("oscPan1")); initialise(oscPanSmoothed[1],p("oscPan2")); initialise(oscPanSmoothed[2],p("oscPan3"));
  shimmerWindow=jmax(2,(int)std::ceil(sr*0.12)); shimmerRing.setSize(2,shimmerWindow+2); shimmerRing.clear();
  shimmerScratch.setSize(2,jmax(1,maximumBlockSize)); shimmerScratch.clear(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
- shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0;} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0;
+ shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0);} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0;
  delayFadeLength=jmax(1,(int)std::round(sr*0.03)); delayFadeRemaining=0;
- delayCurrentSamples=delayNextSamples=jlimit(1,delayBuffer.getNumSamples()-1,(int)std::round(p("delayTime")*0.001*sr)); phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0; v.note=-1; v.channel=0; v.keyDown=false; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
+ delayCurrentSamples=delayNextSamples=jlimit(1,delayBuffer.getNumSamples()-1,(int)std::round(p("delayTime")*0.001*sr)); phase=0; counter=0; visualPos.store(0); for(auto& x:visual) x.store(0); for(auto& x:visualRight) x.store(0); for(auto& x:outputPeak) x.store(0); reverb.setSampleRate(sr); reverb.reset(); continuous[0]=Noise{}; continuous[1]=Noise{}; contFilter[0]=contFilter[1]=0; for(auto& v:voices){ v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0); v.note=-1; v.channel=0; v.keyDown=false; v.noise[0]=Noise{}; v.noise[1]=Noise{}; v.filter[0]=v.filter[1]=0; } }
 void NoiseCraftProcessor::releaseVoice(Voice& voice){ voice.env.noteOff(); voice.synthFilterEnv.noteOff(); }
 void NoiseCraftProcessor::noteOn(int channel,int n,float vel) {
  Voice* v=nullptr;
  for(auto& x:voices) if(!x.env.isActive()){v=&x;break;}
  if(!v) v=&*std::min_element(voices.begin(),voices.end(),[](const Voice& a,const Voice& b){return a.age<b.age;});
- v->env.reset(); v->synthFilterEnv.reset(); v->synthFilterState1=v->synthFilterState2=0; v->note=n; v->channel=channel; v->keyDown=true; v->velocity=vel;
+ v->env.reset(); v->synthFilterEnv.reset(); v->synthFilterState1.fill(0); v->synthFilterState2.fill(0); v->note=n; v->channel=channel; v->keyDown=true; v->velocity=vel;
  v->frequency=MidiMessage::getMidiNoteInHertz(n); v->glideRemaining=0;
- for(auto& phaseValue:v->oscPhase) phaseValue=0;
+ for(int o=0;o<3;++o) v->oscPhase[o]=oscPhaseOffsets[(size_t)o];
  v->age=++counter; v->filter[0]=v->filter[1]=0; v->env.noteOn(); v->synthFilterEnv.noteOn();
 }
 void NoiseCraftProcessor::noteOff(int channel,int note) {
@@ -94,7 +100,7 @@ void NoiseCraftProcessor::allNotesOff(int channel){
  }
 }
 void NoiseCraftProcessor::allSoundOff(int channel){
- for(auto& v:voices) if(v.channel==channel){v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0; v.note=-1; v.channel=0; v.keyDown=false;}
+ for(auto& v:voices) if(v.channel==channel){v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0); v.note=-1; v.channel=0; v.keyDown=false;}
 }
 void NoiseCraftProcessor::setSustain(int channel,bool down){
  auto& pedal=sustainDown[(size_t)(channel-1)];
@@ -129,11 +135,14 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  const float noteLength=p("generatorLength"), density=p("generatorDensity"), variation=p("generatorRandom"), slide=p("generatorSlide");
  const auto seed=(std::uint32_t)p("generatorSeed");
  if(!generatorEnabled && generatorRunning){ for(auto& v:generatedVoices) releaseVoice(v); for(auto& v:bassVoices) v.env.noteOff(); generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorCountdown=generatorGate=0; }
- if(!synthOn) for(auto& v:generatedVoices) {v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0;}
+ if(!synthOn) for(auto& v:generatedVoices) {v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0);}
  const int waves[3]={(int)p("oscWave1"),(int)p("oscWave2"),(int)p("oscWave3")};
  const float oscLevels[3]={p("oscLevel1"),p("oscLevel2"),p("oscLevel3")};
- const double ratios[3]={std::pow(2.0,p("oscTune1")/12.0),std::pow(2.0,p("oscTune2")/12.0),std::pow(2.0,p("oscTune3")/12.0)};
- if(mode==0 && !synthOn) for(auto& v:voices) if(v.env.isActive()) { v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0; v.note=-1; v.channel=0; v.keyDown=false; }
+ const double ratios[3]={std::pow(2.0,(p("oscTune1")+p("oscFine1")*0.01)/12.0),std::pow(2.0,(p("oscTune2")+p("oscFine2")*0.01)/12.0),std::pow(2.0,(p("oscTune3")+p("oscFine3")*0.01)/12.0)};
+ oscPhaseOffsets={p("oscPhase1"),p("oscPhase2"),p("oscPhase3")};
+ for(auto& offset:oscPhaseOffsets) if(offset>=1.0f) offset=0.0f;
+ oscPanSmoothed[0].setTargetValue(p("oscPan1")); oscPanSmoothed[1].setTargetValue(p("oscPan2")); oscPanSmoothed[2].setTargetValue(p("oscPan3"));
+ if(mode==0 && !synthOn) for(auto& v:voices) if(v.env.isActive()) { v.env.reset(); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0); v.note=-1; v.channel=0; v.keyDown=false; }
  ADSR::Parameters env{p("attack"),p("decay"),p("sustain"),p("release")}; for(auto& v:voices) v.env.setParameters(env); for(auto& v:generatedVoices) v.env.setParameters(env);
  ADSR::Parameters filterEnv{p("synthFilterAttack"),p("synthFilterDecay"),p("synthFilterSustain"),p("synthFilterRelease")};
  for(auto& v:voices) v.synthFilterEnv.setParameters(filterEnv); for(auto& v:generatedVoices) v.synthFilterEnv.setParameters(filterEnv);
@@ -169,6 +178,8 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   }
   synthPan=jlimit(-1.0f,1.0f,synthPan);
   const float synthLeftGain=std::sqrt(1.0f-synthPan), synthRightGain=std::sqrt(1.0f+synthPan);
+  float oscLeft[3], oscRight[3];
+  for(int o=0;o<3;++o){ const float position=oscPanSmoothed[(size_t)o].getNextValue(); oscLeft[o]=std::sqrt(1.0f-position); oscRight[o]=std::sqrt(1.0f+position); }
   if(generatorEnabled){
    if(!generatorRunning || generatorCountdown<=0){
     static constexpr int scales[4][7]={{0,3,5,7,10,12,15},{0,2,4,7,9,12,14},{0,2,3,5,7,8,10},{0,2,4,5,7,9,11}};
@@ -196,8 +207,8 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
        if(samples>0){ voice.glideTarget=target; voice.glideRemaining=samples; voice.glideMultiplier=std::pow(target/voice.frequency,1.0/samples); }
        else {voice.frequency=target; voice.glideRemaining=0;}
       } else {
-       voice.env.reset(); voice.synthFilterEnv.reset(); voice.synthFilterState1=voice.synthFilterState2=0; voice.note=pitch; voice.velocity=0.7f; voice.frequency=target; voice.glideRemaining=0;
-       for(auto& phaseValue:voice.oscPhase) phaseValue=0;
+       voice.env.reset(); voice.synthFilterEnv.reset(); voice.synthFilterState1.fill(0); voice.synthFilterState2.fill(0); voice.note=pitch; voice.velocity=0.7f; voice.frequency=target; voice.glideRemaining=0;
+       for(int o=0;o<3;++o) voice.oscPhase[o]=oscPhaseOffsets[(size_t)o];
        voice.env.noteOn(); voice.synthFilterEnv.noteOn();
       }
      };
@@ -224,7 +235,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
    const float envValue=v.synthFilterEnv.getNextSample();
    if(renderNoise && noiseOn && mode!=0) render(v.noise,v.filter,amp,(v.note-60)/12.0f);
    if(synthOn) {
-    float synth=0;
+    float synth[2]{};
     for(int o=0;o<3;++o) {
      double step=v.frequency*ratios[o]/sampleRate;
      if(step>=0.49) continue; // Do not fold pitches above Nyquist back into the audible range.
@@ -235,22 +246,26 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
      else if(waves[o]==1) sample=(float)(2.0*t-1.0-blep(t));
      else if(waves[o]==2) { double shifted=std::fmod(t+0.5,1.0); sample=(float)((t<0.5?1.0:-1.0)+blep(t)-blep(shifted)); }
      else sample=(float)(1.0-4.0*std::abs(t-0.5));
-     synth+=sample*oscLevels[o]; v.oscPhase[o]+=step; if(v.oscPhase[o]>=1.0) v.oscPhase[o]-=1.0;
+     synth[0]+=sample*oscLevels[o]*oscLeft[o]; synth[1]+=sample*oscLevels[o]*oscRight[o]; v.oscPhase[o]+=step; if(v.oscPhase[o]>=1.0) v.oscPhase[o]-=1.0;
     }
-    synth/=3.0f;
+    synth[0]/=3.0f; synth[1]/=3.0f;
     if(sfMix>0.0f){
-     // Two-integrator TPT state-variable filter, independent per voice.
+     // Independent TPT state per channel preserves oscillator stereo placement.
      const float frequency=jlimit(20.0f,(float)sampleRate*0.45f,sfCutoff*std::pow(2.0f,sfAmount*envValue+synthCutoffMod));
      const float g=std::tan(MathConstants<float>::pi*frequency/(float)sampleRate);
      const float q=0.5f+5.0f*sfRes*sfRes, k=1.0f/q, h=1.0f/(1.0f+k*g+g*g);
-     const float band=(v.synthFilterState1+g*(synth-v.synthFilterState2))*h;
-     const float low=v.synthFilterState2+g*band;
-     const float high=synth-k*band-low;
-     v.synthFilterState1=2.0f*band-v.synthFilterState1; v.synthFilterState2=2.0f*low-v.synthFilterState2;
-     const float filtered=synthFilterType==1?band:(synthFilterType==2?high:low);
-     synth+=(filtered-synth)*sfMix;
-    } else { v.synthFilterState1=v.synthFilterState2=0; }
-    synth*=amp*synthGain*synthAmplitude; out[0]+=synth*synthLeftGain; out[1]+=synth*synthRightGain;
+     for(int c=0;c<2;++c){
+      const auto index=(size_t)c;
+      const float band=(v.synthFilterState1[index]+g*(synth[c]-v.synthFilterState2[index]))*h;
+      const float low=v.synthFilterState2[index]+g*band;
+      const float high=synth[c]-k*band-low;
+      v.synthFilterState1[index]=2.0f*band-v.synthFilterState1[index]; v.synthFilterState2[index]=2.0f*low-v.synthFilterState2[index];
+      const float filtered=synthFilterType==1?band:(synthFilterType==2?high:low);
+      synth[c]+=(filtered-synth[c])*sfMix;
+     }
+    } else { v.synthFilterState1.fill(0); v.synthFilterState2.fill(0); }
+    const float gain=amp*synthGain*synthAmplitude;
+    out[0]+=synth[0]*gain*synthLeftGain; out[1]+=synth[1]*gain*synthRightGain;
    }
   };
   if(mode!=0 || synthOn) for(auto& v:voices) renderVoice(v,true);
@@ -358,7 +373,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
+  const char* added[]={"oscFine1","oscFine2","oscFine3","oscPhase1","oscPhase2","oscPhase3","oscPan1","oscPan2","oscPan3","modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }

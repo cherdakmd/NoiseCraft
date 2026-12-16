@@ -32,11 +32,13 @@ public:
  std::atomic<int> visualPos {0};
 private:
  struct Noise { float pink[7] {}, brown = 0; float next(int type, juce::Random&); };
- struct Voice { int note = -1, channel = 0; bool keyDown = false; float velocity = 0; juce::ADSR env, synthFilterEnv; float synthFilterState1=0, synthFilterState2=0; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0, glideTarget = 0, glideMultiplier = 1; int glideRemaining = 0; unsigned long age = 0; };
+ struct Voice { int note = -1, channel = 0; bool keyDown = false; float velocity = 0; juce::ADSR env, synthFilterEnv; std::array<float,2> synthFilterState1{}, synthFilterState2{}; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0, glideTarget = 0, glideMultiplier = 1; int glideRemaining = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
  std::array<bool, 16> sustainDown {};
  juce::SmoothedValue<float> smoothedLevel, smoothedPan, smoothedWidth, smoothedSynthGain, smoothedCutoff, smoothedTone, smoothedSfCutoff, smoothedSfResonance, smoothedSfAmount, smoothedSfMix;
  std::array<juce::SmoothedValue<float>,2> modDepth;
+ std::array<juce::SmoothedValue<float>,3> oscPanSmoothed;
+ std::array<float,3> oscPhaseOffsets {};
  std::array<double,2> modPhase {};
  std::array<Voice, 6> generatedVoices, bassVoices;
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
