@@ -285,16 +285,18 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
                     && target.state.getRawParameterValue("synthFilterOn")->load()==0
+                    && target.state.getRawParameterValue("modOn1")->load()==0
+                    && target.state.getRawParameterValue("modOn2")->load()==0
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
                     && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
                     "Older states must keep existing values and default missing parameters");
@@ -324,5 +326,36 @@ int main()
                 "Synth low-pass and high-pass must have distinct frequency responses");
     ok &= check(be.getRMSLevel(0,0,512)>lowRms*2.0f,
                 "Filter envelope amount must modulate synth cutoff");
+    // The two synth LFOs must affect their selected destinations independently.
+    NoiseCraftProcessor modBase, modAmp, modPan, modFilter, modBoth;
+    for(auto* p : {&modBase,&modAmp,&modPan,&modFilter,&modBoth}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+        setParameter(*p,"delayOn",0); setParameter(*p,"shimmerOn",0); setParameter(*p,"sustain",1);
+        setParameter(*p,"synthFilterOn",1); setParameter(*p,"synthFilterCutoff",800);
+        setParameter(*p,"modRate1",5); setParameter(*p,"modDepth1",1);
+        setParameter(*p,"modRate2",2); setParameter(*p,"modDepth2",1);
+    }
+    setParameter(modAmp,"modOn1",1); setParameter(modAmp,"modDest1",1);
+    setParameter(modPan,"modOn1",1); setParameter(modPan,"modDest1",2);
+    setParameter(modFilter,"modOn1",1); setParameter(modFilter,"modDest1",0);
+    setParameter(modBoth,"modOn2",1); setParameter(modBoth,"modDest2",1);
+    for(auto* p : {&modBase,&modAmp,&modPan,&modFilter,&modBoth}) p->prepareToPlay(44100.0,512);
+    juce::AudioBuffer<float> mbase(2,512), mamp(2,512), mpan(2,512), mfilter(2,512), mboth(2,512);
+    juce::MidiBuffer modMidi;
+    modMidi.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    float ampDiff=0, panDiff=0, filterDiff=0, lfo2Diff=0;
+    for(int block=0;block<100;++block){
+        modBase.processBlock(mbase,modMidi); modAmp.processBlock(mamp,modMidi);
+        modPan.processBlock(mpan,modMidi); modFilter.processBlock(mfilter,modMidi); modBoth.processBlock(mboth,modMidi); modMidi.clear();
+        for(int i=0;i<512;++i){
+            const float x=mbase.getSample(0,i);
+            ampDiff=juce::jmax(ampDiff,std::abs(x-mamp.getSample(0,i)));
+            panDiff=juce::jmax(panDiff,std::abs(mpan.getSample(0,i)-mpan.getSample(1,i)));
+            filterDiff=juce::jmax(filterDiff,std::abs(x-mfilter.getSample(0,i)));
+            lfo2Diff=juce::jmax(lfo2Diff,std::abs(x-mboth.getSample(0,i)));
+        }
+    }
+    ok &= check(ampDiff>1.0e-5f && panDiff>1.0e-5f && filterDiff>1.0e-5f && lfo2Diff>1.0e-5f,
+                "Both synth LFOs must modulate their chosen destinations");
     return ok ? 0 : 1;
 }

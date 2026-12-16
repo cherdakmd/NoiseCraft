@@ -26,6 +26,13 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  value("synthFilterDecay","Synth Filter Decay",0.001f,5,0.001f,0.2f);
  value("synthFilterSustain","Synth Filter Sustain",0,1,0.01f,0.8f);
  value("synthFilterRelease","Synth Filter Release",0.001f,8,0.001f,0.4f);
+ for(int n=1;n<=2;++n){
+  const auto id=String(n);
+  toggle(("modOn"+id).toRawUTF8(),("Synth LFO "+id).toRawUTF8(),false);
+  choice(("modDest"+id).toRawUTF8(),("Synth LFO "+id+" Destination").toRawUTF8(),{"Filter Cutoff","Amplitude","Pan"},0);
+  value(("modRate"+id).toRawUTF8(),("Synth LFO "+id+" Rate").toRawUTF8(),0.005f,5.0f,0.001f,0.05f);
+  value(("modDepth"+id).toRawUTF8(),("Synth LFO "+id+" Depth").toRawUTF8(),0,1,0.01f,0.3f);
+ }
  toggle("bassOn","Auto Bass",false); value("bassLevel","Bass Level",-60,0,0.1f,-12);
  toggle("generatorOn","Auto Notes",false);
  choice("generatorRoot","Auto Root",{"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"},0);
@@ -57,6 +64,8 @@ void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sample
  initialise(smoothedCutoff,p("cutoff")); initialise(smoothedTone,p("tone"));
  initialise(smoothedSfCutoff,p("synthFilterCutoff")); initialise(smoothedSfResonance,p("synthFilterResonance"));
  initialise(smoothedSfAmount,p("synthFilterAmount")); initialise(smoothedSfMix,p("synthFilterOn")>0.5f?1.0f:0.0f);
+ modPhase.fill(0.0); initialise(modDepth[0],p("modOn1")>0.5f?p("modDepth1"):0.0f);
+ initialise(modDepth[1],p("modOn2")>0.5f?p("modDepth2"):0.0f);
  shimmerWindow=jmax(2,(int)std::ceil(sr*0.12)); shimmerRing.setSize(2,shimmerWindow+2); shimmerRing.clear();
  shimmerScratch.setSize(2,jmax(1,maximumBlockSize)); shimmerScratch.clear(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
  shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1=v.synthFilterState2=0;} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0;
@@ -99,6 +108,10 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  smoothedSfCutoff.setTargetValue(p("synthFilterCutoff")); smoothedSfResonance.setTargetValue(p("synthFilterResonance"));
  smoothedSfAmount.setTargetValue(p("synthFilterAmount")); smoothedSfMix.setTargetValue(p("synthFilterOn")>0.5f?1.0f:0.0f);
  const int synthFilterType=(int)p("synthFilterType");
+ const int modDestinations[2]={(int)p("modDest1"),(int)p("modDest2")};
+ const float modRates[2]={p("modRate1"),p("modRate2")};
+ modDepth[0].setTargetValue(p("modOn1")>0.5f?p("modDepth1"):0.0f);
+ modDepth[1].setTargetValue(p("modOn2")>0.5f?p("modDepth2"):0.0f);
  smoothedLevel.setTargetValue(Decibels::decibelsToGain(p("level"))); smoothedPan.setTargetValue(p("pan"));
  smoothedWidth.setTargetValue(p("stereo")); smoothedSynthGain.setTargetValue(Decibels::decibelsToGain(p("synthLevel")));
  const bool filterOn=p("filterOn")>0.5f, lfoOn=p("lfoOn")>0.5f, reverbOn=p("reverbOn")>0.5f;
@@ -144,6 +157,18 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   const float baseCut=smoothedCutoff.getNextValue(), tone=smoothedTone.getNextValue();
   const float sfCutoff=smoothedSfCutoff.getNextValue(), sfRes=smoothedSfResonance.getNextValue();
   const float sfAmount=smoothedSfAmount.getNextValue(), sfMix=smoothedSfMix.getNextValue();
+  float synthCutoffMod=0.0f, synthAmplitude=1.0f, synthPan=0.0f;
+  for(int n=0;n<2;++n){
+   const float depthValue=modDepth[(size_t)n].getNextValue();
+   const float wave=(float)std::sin(MathConstants<double>::twoPi*modPhase[(size_t)n]);
+   if(modDestinations[n]==0) synthCutoffMod+=wave*depthValue*3.0f;
+   else if(modDestinations[n]==1) synthAmplitude*=1.0f-depthValue*(wave+1.0f)*0.5f;
+   else synthPan+=wave*depthValue;
+   modPhase[(size_t)n]+=modRates[n]/sampleRate;
+   if(modPhase[(size_t)n]>=1.0) modPhase[(size_t)n]-=1.0;
+  }
+  synthPan=jlimit(-1.0f,1.0f,synthPan);
+  const float synthLeftGain=std::sqrt(1.0f-synthPan), synthRightGain=std::sqrt(1.0f+synthPan);
   if(generatorEnabled){
    if(!generatorRunning || generatorCountdown<=0){
     static constexpr int scales[4][7]={{0,3,5,7,10,12,15},{0,2,4,7,9,12,14},{0,2,3,5,7,8,10},{0,2,4,5,7,9,11}};
@@ -215,7 +240,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
     synth/=3.0f;
     if(sfMix>0.0f){
      // Two-integrator TPT state-variable filter, independent per voice.
-     const float frequency=jlimit(20.0f,(float)sampleRate*0.45f,sfCutoff*std::pow(2.0f,sfAmount*envValue));
+     const float frequency=jlimit(20.0f,(float)sampleRate*0.45f,sfCutoff*std::pow(2.0f,sfAmount*envValue+synthCutoffMod));
      const float g=std::tan(MathConstants<float>::pi*frequency/(float)sampleRate);
      const float q=0.5f+5.0f*sfRes*sfRes, k=1.0f/q, h=1.0f/(1.0f+k*g+g*g);
      const float band=(v.synthFilterState1+g*(synth-v.synthFilterState2))*h;
@@ -225,7 +250,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
      const float filtered=synthFilterType==1?band:(synthFilterType==2?high:low);
      synth+=(filtered-synth)*sfMix;
     } else { v.synthFilterState1=v.synthFilterState2=0; }
-    synth*=amp*synthGain; out[0]+=synth; out[1]+=synth;
+    synth*=amp*synthGain*synthAmplitude; out[0]+=synth*synthLeftGain; out[1]+=synth*synthRightGain;
    }
   };
   if(mode!=0 || synthOn) for(auto& v:voices) renderVoice(v,true);
@@ -333,7 +358,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
+  const char* added[]={"modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }

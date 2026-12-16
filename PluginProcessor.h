@@ -36,6 +36,8 @@ private:
  std::array<Voice, 16> voices;
  std::array<bool, 16> sustainDown {};
  juce::SmoothedValue<float> smoothedLevel, smoothedPan, smoothedWidth, smoothedSynthGain, smoothedCutoff, smoothedTone, smoothedSfCutoff, smoothedSfResonance, smoothedSfAmount, smoothedSfMix;
+ std::array<juce::SmoothedValue<float>,2> modDepth;
+ std::array<double,2> modPhase {};
  std::array<Voice, 6> generatedVoices, bassVoices;
  int generatorCountdown = 0, generatorGate = 0, generatorStep = 0, generatorVoiceIndex = -1;
  bool generatorRunning = false, bassWasEnabled = false, generatorHeld = false, generatedSynthHeld = false, generatedBassHeld = false;

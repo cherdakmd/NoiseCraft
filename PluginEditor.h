@@ -17,7 +17,8 @@ private:
  juce::HyperlinkButton telegramLink {"Telegram", juce::URL("https://t.me/cherdakmd")};
  juce::HyperlinkButton websiteLink {"chrdk.space", juce::URL("https://chrdk.space")};
  juce::ComboBox type,mode,continuousNote; juce::Label noteLabel; juce::TooltipWindow tooltips {this, 600}; std::unique_ptr<ComboAttachment> typeAttachment,modeAttachment,noteAttachment;
- juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}, fxTab{"Space FX"}, generatorTab{"Auto Notes"}, motionTab{"Motion"}, synthFilterTab{"S-Filter"}, newSeed{"New seed"}; bool showSpectrum=false, showSynth=false, showFx=false, showGenerator=false, showMotion=false, showSynthFilter=false;
+ juce::TextButton waveform{"Waveform"}, spectrum{"Spectrum"}, synthTab{"Synth"}, fxTab{"Space FX"}, generatorTab{"Auto Notes"}, motionTab{"Motion"}, synthFilterTab{"S-Filter"}, synthLfoTab{"LFOs"}, newSeed{"New seed"}; bool showSpectrum=false, showSynth=false, showFx=false, showGenerator=false, showMotion=false, showSynthFilter=false, showMod=false;
+ std::array<juce::ComboBox,2> modDestinations; std::array<std::unique_ptr<ComboAttachment>,2> modAttachments;
  juce::ComboBox synthFilterType; juce::Label synthFilterTypeLabel; std::unique_ptr<ComboAttachment> synthFilterTypeAttachment;
  juce::ComboBox generatorRoot, generatorScale; juce::Label generatorRootLabel, generatorScaleLabel;
  std::unique_ptr<ComboAttachment> generatorRootAttachment, generatorScaleAttachment;
