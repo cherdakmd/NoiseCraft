@@ -377,6 +377,7 @@ int main()
                 "Oscillator initial phase must affect the start of a note");
     ok &= check(ol.getMagnitude(0,0,512)>1.0e-5f && ol.getMagnitude(1,0,512)<1.0e-7f,
                 "Oscillator pan must survive the stereo synth filter");
+    {
     // Pitch wheel is sample-accurate, channel-local and applies before note-on.
     NoiseCraftProcessor bend, reference, isolated, reset;
     for(auto* p : {&bend,&reference,&isolated,&reset}){
@@ -421,5 +422,6 @@ int main()
         if(i<=256) before=juce::jmax(before,diff); else after=juce::jmax(after,diff);
     }
     ok &= check(before<1.0e-7f && after>1.0e-5f, "Pitch wheel must affect held notes at its MIDI sample offset");
+    }
     return ok ? 0 : 1;
 }
