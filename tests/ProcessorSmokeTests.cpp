@@ -288,12 +288,12 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1" || id=="pitchBendRange") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1" || id=="pitchBendRange" || id=="manualMono" || id=="manualGlide") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f); setParameter(target,"pitchBendRange",24);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f); setParameter(target,"pitchBendRange",24); setParameter(target,"manualMono",1); setParameter(target,"manualGlide",4);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
@@ -302,6 +302,8 @@ int main()
                     && target.state.getRawParameterValue("modOn2")->load()==0
                     && std::abs(target.state.getRawParameterValue("oscPan1")->load())<0.001f
                     && target.state.getRawParameterValue("pitchBendRange")->load()==2
+                    && target.state.getRawParameterValue("manualMono")->load()==0
+                    && std::abs(target.state.getRawParameterValue("manualGlide")->load()-0.3f)<0.001f
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
                     && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
                     "Older states must keep existing values and default missing parameters");
@@ -461,6 +463,45 @@ int main()
         automated.processBlock(a,am); wheelAtBoundary.processBlock(b,bm);
         diff=0; for(int i=0;i<512;++i) diff=juce::jmax(diff,std::abs(a.getSample(0,i)-b.getSample(0,i)));
         ok &= check(diff<1.0e-7f,"Changing range must update the currently held pitch wheel");
+    }
+    {
+        NoiseCraftProcessor legato, held;
+        for(auto* p : {&legato,&held}){
+            setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+            setParameter(*p,"manualMono",1); setParameter(*p,"manualGlide",1);
+            setParameter(*p,"sustain",1); p->prepareToPlay(8000.0,512);
+        }
+        juce::AudioBuffer<float> a(2,512), b(2,512); juce::MidiBuffer ma, mb;
+        ma.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        mb.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        legato.processBlock(a,ma); held.processBlock(b,mb); ma.clear(); mb.clear();
+        ma.addEvent(juce::MidiMessage::noteOn(1,81,(juce::uint8)100),0);
+        legato.processBlock(a,ma); held.processBlock(b,mb);
+        float changedPitch=0; for(int i=0;i<512;++i) changedPitch=juce::jmax(changedPitch,std::abs(a.getSample(0,i)-b.getSample(0,i)));
+        ok &= check(std::abs(a.getSample(0,0)-b.getSample(0,0))<1.0e-7f && changedPitch>1.0e-5f,
+                    "Overlapping MIDI notes must glide without restarting phase or envelope");
+        ma.clear(); ma.addEvent(juce::MidiMessage::noteOff(1,81),0);
+        legato.processBlock(a,ma); ma.clear(); ma.addEvent(juce::MidiMessage::noteOff(1,69),0);
+        legato.processBlock(a,ma); ma.clear();
+        for(int i=0;i<10;++i) legato.processBlock(a,ma);
+        ok &= check(peak(a)<1.0e-7f,"Releasing last held legato key must release the voice");
+    }
+    {
+        NoiseCraftProcessor shortGate, fullGate;
+        for(auto* p : {&shortGate,&fullGate}){
+            setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+            setParameter(*p,"generatorOn",1); setParameter(*p,"generatorSlide",1);
+            setParameter(*p,"generatorInterval",2); setParameter(*p,"generatorDensity",1);
+            p->prepareToPlay(8000.0,512);
+        }
+        setParameter(shortGate,"generatorLength",0.25f); setParameter(fullGate,"generatorLength",1);
+        juce::AudioBuffer<float> a(2,512), b(2,512); juce::MidiBuffer empty; float difference=0, latePeak=0;
+        for(int n=0;n<40;++n){shortGate.processBlock(a,empty); fullGate.processBlock(b,empty);
+            for(int i=0;i<512;++i) difference=juce::jmax(difference,std::abs(a.getSample(0,i)-b.getSample(0,i)));
+            if(n==25) latePeak=peak(a);
+        }
+        ok &= check(difference<1.0e-7f && latePeak>1.0e-5f,
+                    "Auto slide must connect consecutive notes even when Length is below one");
     }
     return ok ? 0 : 1;
 }
