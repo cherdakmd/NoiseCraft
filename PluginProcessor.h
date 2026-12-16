@@ -36,7 +36,8 @@ private:
  std::array<Voice, 16> voices;
  std::array<bool, 16> sustainDown {};
  // Pitch-wheel state is transient MIDI controller state, independent per channel.
- std::array<double, 16> pitchBendRatio {};
+ std::array<double, 16> pitchBendRatio {}, pitchBendPosition {};
+ float lastPitchBendRange = -1.0f;
  juce::SmoothedValue<float> smoothedLevel, smoothedPan, smoothedWidth, smoothedSynthGain, smoothedCutoff, smoothedTone, smoothedSfCutoff, smoothedSfResonance, smoothedSfAmount, smoothedSfMix;
  std::array<juce::SmoothedValue<float>,2> modDepth;
  std::array<juce::SmoothedValue<float>,3> oscPanSmoothed;

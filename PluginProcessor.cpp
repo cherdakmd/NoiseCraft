@@ -50,6 +50,7 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  value("generatorSeed","Random Seed",1,999999,1,1);
  toggle("lfoOn","LFO",false); value("rate","LFO Rate",0.05f,20,0.01f,1); value("depth","LFO Depth",0,1,0.01f,0.5f);
  value("attack","Attack",0.001f,5,0.001f,0.01f); value("decay","Decay",0.001f,5,0.001f,0.2f); value("sustain","Sustain",0,1,0.01f,0.8f); value("release","Release",0.001f,8,0.001f,0.4f);
+ value("pitchBendRange","Pitch Bend Range",0,24,1,2);
  return l;
 }
 NoiseCraftProcessor::NoiseCraftProcessor(): AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)), state(*this,nullptr,"NoiseCraftState",makeLayout()) {}
@@ -62,7 +63,7 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
 void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sampleRate=sr;
- sustainDown.fill(false); pitchBendRatio.fill(1.0);
+ sustainDown.fill(false); pitchBendRatio.fill(1.0); pitchBendPosition.fill(0.0); lastPitchBendRange=-1.0f;
  auto initialise=[sr](SmoothedValue<float>& value,float initial){ value.reset(sr,0.02); value.setCurrentAndTargetValue(initial); };
  initialise(smoothedLevel,Decibels::decibelsToGain(p("level"))); initialise(smoothedPan,p("pan"));
  initialise(smoothedWidth,p("stereo")); initialise(smoothedSynthGain,Decibels::decibelsToGain(p("synthLevel")));
@@ -147,6 +148,12 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  ADSR::Parameters filterEnv{p("synthFilterAttack"),p("synthFilterDecay"),p("synthFilterSustain"),p("synthFilterRelease")};
  for(auto& v:voices) v.synthFilterEnv.setParameters(filterEnv); for(auto& v:generatedVoices) v.synthFilterEnv.setParameters(filterEnv);
  Reverb::Parameters rp; rp.roomSize=p("reverbSize"); rp.damping=p("reverbDamping"); rp.wetLevel=p("reverbMix"); rp.dryLevel=1.0f-rp.wetLevel; rp.width=1; reverb.setParameters(rp);
+ const float bendRange=p("pitchBendRange");
+ if(bendRange!=lastPitchBendRange){
+  for(size_t channel=0;channel<pitchBendRatio.size();++channel)
+   pitchBendRatio[channel]=std::pow(2.0,pitchBendPosition[channel]*bendRange/12.0);
+  lastPitchBendRange=bendRange;
+ }
  auto event=midi.begin(); auto end=midi.end();
  for(int i=0;i<count;++i) {
   while(event!=end && (*event).samplePosition<=i) {
@@ -158,11 +165,12 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
     else if(m.isAllNotesOff()) allNotesOff(channel);
     else if(m.isPitchWheel()){
      const int bend=m.getPitchWheelValue()-8192;
-     const double semitones=2.0*(bend<0 ? bend/8192.0 : bend/8191.0);
-     pitchBendRatio[(size_t)(channel-1)]=std::pow(2.0,semitones/12.0);
+     const size_t index=(size_t)(channel-1);
+     pitchBendPosition[index]=bend<0 ? bend/8192.0 : bend/8191.0;
+     pitchBendRatio[index]=std::pow(2.0,pitchBendPosition[index]*bendRange/12.0);
     }
     else if(m.isController() && m.getControllerNumber()==64) setSustain(channel,m.getControllerValue()>=64);
-    else if(m.isController() && m.getControllerNumber()==121) { setSustain(channel,false); pitchBendRatio[(size_t)(channel-1)]=1.0; }
+    else if(m.isController() && m.getControllerNumber()==121) { setSustain(channel,false); pitchBendPosition[(size_t)(channel-1)]=0.0; pitchBendRatio[(size_t)(channel-1)]=1.0; }
    }
    ++event;
   }
@@ -378,7 +386,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"oscFine1","oscFine2","oscFine3","oscPhase1","oscPhase2","oscPhase3","oscPan1","oscPan2","oscPan3","modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
+  const char* added[]={"pitchBendRange","oscFine1","oscFine2","oscFine3","oscPhase1","oscPhase2","oscPhase3","oscPan1","oscPan2","oscPan3","modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }

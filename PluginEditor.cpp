@@ -20,6 +20,11 @@ NoiseCraftEditor::NoiseCraftEditor(NoiseCraftProcessor& p):AudioProcessorEditor(
   modAttachments[(size_t)(n-1)]=std::make_unique<ComboAttachment>(p.state,"modDest"+id,box);
  }
  addAndMakeVisible(synthLfoTab); addAndMakeVisible(oscExtraTab);
+ pitchBendRangeLabel.setText("Pitch Bend Range",dontSendNotification); pitchBendRangeLabel.setColour(Label::textColourId,Colour(0xffeeebf7));
+ pitchBendRange.setSliderStyle(Slider::LinearHorizontal); pitchBendRange.setTextBoxStyle(Slider::TextBoxRight,false,60,22);
+ pitchBendRange.setTextValueSuffix(" st"); pitchBendRange.setTooltip("Maximum MIDI pitch bend in semitones, up to two octaves. Double-click to reset.");
+ pitchBendRangeAttachment=std::make_unique<SliderAttachment>(p.state,"pitchBendRange",pitchBendRange);
+ pitchBendRange.setDoubleClickReturnValue(true,2); addAndMakeVisible(pitchBendRange); addAndMakeVisible(pitchBendRangeLabel);
  for(int n=1;n<=3;++n){ const auto id=String(n);
   addKnob(("oscFine"+id).toRawUTF8(),"Fine"," ct"); addKnob(("oscPhase"+id).toRawUTF8(),"Phase"); addKnob(("oscPan"+id).toRawUTF8(),"Pan");
   auto& title=extraOscTitles[(size_t)(n-1)]; title.setText("OSC "+id,dontSendNotification); title.setJustificationType(Justification::centred); addAndMakeVisible(title);
@@ -45,6 +50,7 @@ void NoiseCraftEditor::updateSynthVisibility(){
  synthTab.setToggleState(showSynth,dontSendNotification); fxTab.setToggleState(showFx,dontSendNotification); generatorTab.setToggleState(showGenerator,dontSendNotification); motionTab.setToggleState(showMotion,dontSendNotification); synthFilterTab.setToggleState(showSynthFilter,dontSendNotification); synthLfoTab.setToggleState(showMod,dontSendNotification); oscExtraTab.setToggleState(showOscExtra,dontSendNotification);
  for(int i=43;i<=51;++i){knobs[(size_t)i]->slider.setVisible(showOscExtra); knobs[(size_t)i]->label.setVisible(showOscExtra);}
  for(auto& title:extraOscTitles) title.setVisible(showOscExtra);
+ pitchBendRange.setVisible(showOscExtra); pitchBendRangeLabel.setVisible(showOscExtra);
  for(int i=39;i<=42;++i){knobs[(size_t)i]->slider.setVisible(showMod); knobs[(size_t)i]->label.setVisible(showMod);}
  for(auto& box:modDestinations) box.setVisible(showMod);
  toggles[10]->button.setVisible(showMod); toggles[11]->button.setVisible(showMod);
@@ -82,6 +88,7 @@ void NoiseCraftEditor::timerCallback(){
  for(int i=8;i<12;++i) enableKnob(i,selectedMode!=0 || synthEnabled);
  for(int i=14;i<21;++i) enableKnob(i,synthEnabled);
  for(int i=43;i<=51;++i) enableKnob(i,synthEnabled);
+ pitchBendRange.setEnabled(synthEnabled); pitchBendRangeLabel.setEnabled(synthEnabled);
  for(auto& box:oscWaves) box.setEnabled(synthEnabled);
  enableKnob(25,toggles[7]->button.getToggleState());
  enableKnob(26,toggles[8]->button.getToggleState());
@@ -132,7 +139,9 @@ void NoiseCraftEditor::resized(){
  waveform.setButtonText("Wave"); spectrum.setButtonText("Spec"); fxTab.setButtonText("FX"); generatorTab.setButtonText("Auto");
  waveform.setBounds(tabs.removeFromLeft(62)); spectrum.setBounds(tabs.removeFromLeft(62)); synthTab.setBounds(tabs.removeFromLeft(62)); oscExtraTab.setBounds(tabs.removeFromLeft(56)); synthFilterTab.setBounds(tabs.removeFromLeft(74)); synthLfoTab.setBounds(tabs.removeFromLeft(60)); fxTab.setBounds(tabs.removeFromLeft(54)); generatorTab.setBounds(tabs.removeFromLeft(65)); motionTab.setBounds(tabs.removeFromLeft(70));
  graph=graphInner.reduced(2,4);
- auto oscExtraArea=graph.reduced(8); const int oscExtraWidth=oscExtraArea.getWidth()/3;
+ auto oscExtraArea=graph.reduced(8); auto bendRow=oscExtraArea.removeFromTop(28);
+ pitchBendRangeLabel.setBounds(bendRow.removeFromLeft(130)); pitchBendRange.setBounds(bendRow.removeFromLeft(jmin(240,bendRow.getWidth())));
+ const int oscExtraWidth=oscExtraArea.getWidth()/3;
  for(int n=0;n<3;++n){
   auto column=(n==2?oscExtraArea:oscExtraArea.removeFromLeft(oscExtraWidth)).reduced(3,0);
   extraOscTitles[(size_t)n].setBounds(column.removeFromTop(20));

@@ -125,6 +125,7 @@ int main()
     const float secondEcho=buffer.getSample(0, 346); // sample 1882
     ok &= check(std::abs(firstEcho) > 1.0e-6f && std::abs(secondEcho - firstEcho*0.6f) < 1.0e-5f,
                 "Delay feedback must control subsequent repeats");
+    setParameter(processor, "pitchBendRange", 12);
     setParameter(processor, "reverbSize", 0.8f);
     setParameter(processor, "reverbDamping", 0.3f);
     juce::MemoryBlock state;
@@ -145,6 +146,8 @@ int main()
                 "Generator settings must survive save and restore");
     ok &= check(std::abs(restored.state.getRawParameterValue("bassLevel")->load() + 6.0f) < 0.01f,
                 "Bass level must survive save and restore");
+    ok &= check(restored.state.getRawParameterValue("pitchBendRange")->load()==12,
+                "Pitch bend range must survive state save and restore");
     // Compare a dry synth with the same synth plus the parallel shimmer, including
     // host blocks larger than the expected maximum passed to prepareToPlay.
     NoiseCraftProcessor dry, shimmering;
@@ -285,12 +288,12 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1" || id=="pitchBendRange") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f); setParameter(target,"pitchBendRange",24);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
@@ -298,6 +301,7 @@ int main()
                     && target.state.getRawParameterValue("modOn1")->load()==0
                     && target.state.getRawParameterValue("modOn2")->load()==0
                     && std::abs(target.state.getRawParameterValue("oscPan1")->load())<0.001f
+                    && target.state.getRawParameterValue("pitchBendRange")->load()==2
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
                     && std::abs(target.state.getRawParameterValue("level")->load()+21.0f)<0.01f,
                     "Older states must keep existing values and default missing parameters");
@@ -422,6 +426,41 @@ int main()
         if(i<=256) before=juce::jmax(before,diff); else after=juce::jmax(after,diff);
     }
     ok &= check(before<1.0e-7f && after>1.0e-5f, "Pitch wheel must affect held notes at its MIDI sample offset");
+    }
+    {
+        NoiseCraftProcessor octave, octaveReference;
+        for(auto* p : {&octave,&octaveReference}){
+            setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1);
+            setParameter(*p,"reverbOn",0); setParameter(*p,"pitchBendRange",12);
+            p->prepareToPlay(44100.0,512);
+        }
+        juce::AudioBuffer<float> octaveAudio(2,512), octaveRefAudio(2,512); juce::MidiBuffer octaveMidi, octaveRefMidi;
+        octaveMidi.addEvent(juce::MidiMessage::pitchWheel(1,0),0);
+        octaveMidi.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        octaveRefMidi.addEvent(juce::MidiMessage::noteOn(1,57,(juce::uint8)100),0);
+        octave.processBlock(octaveAudio,octaveMidi); octaveReference.processBlock(octaveRefAudio,octaveRefMidi);
+        float octaveDiff=0; for(int i=0;i<512;++i) octaveDiff=juce::jmax(octaveDiff,std::abs(octaveAudio.getSample(0,i)-octaveRefAudio.getSample(0,i)));
+        ok &= check(octaveDiff<1.0e-6f,"Pitch bend range of twelve semitones must produce an octave");
+        // Compare a wheel moved with range zero, then automated to an octave,
+        // against an identical voice receiving the same wheel at the block boundary.
+        NoiseCraftProcessor automated, wheelAtBoundary;
+        for(auto* p : {&automated,&wheelAtBoundary}){
+            setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1);
+            setParameter(*p,"reverbOn",0); setParameter(*p,"pitchBendRange",0);
+            p->prepareToPlay(44100.0,512);
+        }
+        juce::AudioBuffer<float> a(2,512), b(2,512); juce::MidiBuffer am, bm;
+        am.addEvent(juce::MidiMessage::pitchWheel(1,0),0);
+        am.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        bm.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        automated.processBlock(a,am); wheelAtBoundary.processBlock(b,bm);
+        float diff=0; for(int i=0;i<512;++i) diff=juce::jmax(diff,std::abs(a.getSample(0,i)-b.getSample(0,i)));
+        ok &= check(diff<1.0e-7f,"Zero pitch bend range must disable bending");
+        am.clear(); bm.clear(); setParameter(automated,"pitchBendRange",12); setParameter(wheelAtBoundary,"pitchBendRange",12);
+        bm.addEvent(juce::MidiMessage::pitchWheel(1,0),0);
+        automated.processBlock(a,am); wheelAtBoundary.processBlock(b,bm);
+        diff=0; for(int i=0;i<512;++i) diff=juce::jmax(diff,std::abs(a.getSample(0,i)-b.getSample(0,i)));
+        ok &= check(diff<1.0e-7f,"Changing range must update the currently held pitch wheel");
     }
     return ok ? 0 : 1;
 }
