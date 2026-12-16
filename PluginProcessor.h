@@ -35,8 +35,8 @@ private:
  struct Voice { int note = -1, channel = 0; bool keyDown = false; float velocity = 0; juce::ADSR env, synthFilterEnv; std::array<float,2> synthFilterState1{}, synthFilterState2{}; Noise noise[2]; float filter[2] {}; double oscPhase[3] {}; double frequency = 0, glideTarget = 0, glideMultiplier = 1; int glideRemaining = 0; unsigned long age = 0; };
  std::array<Voice, 16> voices;
  std::array<bool, 16> sustainDown {};
- struct HeldKey { int count=0; unsigned long age=0; float velocity=0; };
- std::array<std::array<HeldKey,128>,16> heldKeys {};
+ struct HeldKey { int count=0; unsigned long age=0; };
+ std::unique_ptr<std::array<std::array<HeldKey,128>,16>> heldKeys = std::make_unique<std::array<std::array<HeldKey,128>,16>>();
  bool manualMonoActive=false;
  void glideVoice(Voice&, int note, float seconds);
  void clearHeld(int channel);

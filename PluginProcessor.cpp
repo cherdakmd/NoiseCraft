@@ -64,7 +64,7 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
 void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sampleRate=sr;
- sustainDown.fill(false); heldKeys={}; manualMonoActive=false; pitchBendRatio.fill(1.0); pitchBendPosition.fill(0.0); lastPitchBendRange=-1.0f;
+ sustainDown.fill(false); *heldKeys={}; manualMonoActive=false; pitchBendRatio.fill(1.0); pitchBendPosition.fill(0.0); lastPitchBendRange=-1.0f;
  auto initialise=[sr](SmoothedValue<float>& value,float initial){ value.reset(sr,0.02); value.setCurrentAndTargetValue(initial); };
  initialise(smoothedLevel,Decibels::decibelsToGain(p("level"))); initialise(smoothedPan,p("pan"));
  initialise(smoothedWidth,p("stereo")); initialise(smoothedSynthGain,Decibels::decibelsToGain(p("synthLevel")));
@@ -87,10 +87,10 @@ void NoiseCraftProcessor::glideVoice(Voice& v,int note,float seconds){
  if(samples>0 && v.frequency>0){v.glideTarget=target; v.glideRemaining=samples; v.glideMultiplier=std::pow(target/v.frequency,1.0/samples);}
  else {v.frequency=target; v.glideRemaining=0;}
 }
-void NoiseCraftProcessor::clearHeld(int channel){ heldKeys[(size_t)(channel-1)]={}; }
+void NoiseCraftProcessor::clearHeld(int channel){ (*heldKeys)[(size_t)(channel-1)]={}; }
 void NoiseCraftProcessor::noteOn(int channel,int n,float vel) {
  if(manualMonoActive){
-  auto& key=heldKeys[(size_t)(channel-1)][(size_t)n]; ++key.count; key.age=++counter; key.velocity=vel;
+  auto& key=(*heldKeys)[(size_t)(channel-1)][(size_t)n]; ++key.count; key.age=++counter;
   for(auto& voice:voices) if(voice.channel==channel && voice.env.isActive() && (voice.keyDown || sustainDown[(size_t)(channel-1)])){
    voice.keyDown=true; voice.age=counter; glideVoice(voice,n,p("manualGlide")); return;
   }
@@ -105,7 +105,7 @@ void NoiseCraftProcessor::noteOn(int channel,int n,float vel) {
 }
 void NoiseCraftProcessor::noteOff(int channel,int note) {
  if(manualMonoActive){
-  auto& keys=heldKeys[(size_t)(channel-1)]; auto& released=keys[(size_t)note];
+  auto& keys=(*heldKeys)[(size_t)(channel-1)]; auto& released=keys[(size_t)note];
   if(released.count==0) return;
   --released.count;
   Voice* active=nullptr; for(auto& v:voices) if(v.channel==channel && v.keyDown && v.env.isActive()) {active=&v; break;}
@@ -141,7 +141,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
  ScopedNoDenormals guard; b.clear(); const int channels=b.getNumChannels(), count=b.getNumSamples();
  const int type=(int)p("type"), mode=(int)p("mode");
  const bool mono=p("manualMono")>0.5f;
- if(mono!=manualMonoActive){ for(auto& v:voices){v.env.reset(); v.synthFilterEnv.reset(); v.note=-1; v.channel=0; v.keyDown=false;} heldKeys={}; manualMonoActive=mono; }
+ if(mono!=manualMonoActive){ for(auto& v:voices){v.env.reset(); v.synthFilterEnv.reset(); v.note=-1; v.channel=0; v.keyDown=false;} *heldKeys={}; manualMonoActive=mono; }
  smoothedCutoff.setTargetValue(p("cutoff")); smoothedTone.setTargetValue(p("tone"));
  smoothedSfCutoff.setTargetValue(p("synthFilterCutoff")); smoothedSfResonance.setTargetValue(p("synthFilterResonance"));
  smoothedSfAmount.setTargetValue(p("synthFilterAmount")); smoothedSfMix.setTargetValue(p("synthFilterOn")>0.5f?1.0f:0.0f);
