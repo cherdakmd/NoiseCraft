@@ -377,5 +377,49 @@ int main()
                 "Oscillator initial phase must affect the start of a note");
     ok &= check(ol.getMagnitude(0,0,512)>1.0e-5f && ol.getMagnitude(1,0,512)<1.0e-7f,
                 "Oscillator pan must survive the stereo synth filter");
+    // Pitch wheel is sample-accurate, channel-local and applies before note-on.
+    NoiseCraftProcessor bend, reference, isolated, reset;
+    for(auto* p : {&bend,&reference,&isolated,&reset}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1);
+        setParameter(*p,"reverbOn",0); setParameter(*p,"delayOn",0);
+        setParameter(*p,"shimmerOn",0); setParameter(*p,"synthFilterOn",0);
+        p->prepareToPlay(44100.0,512);
+    }
+    juce::AudioBuffer<float> bb(2,512), br(2,512), bi(2,512), bx(2,512);
+    juce::MidiBuffer bm, rm, im, xm;
+    bm.addEvent(juce::MidiMessage::pitchWheel(1,0),0);
+    bm.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    rm.addEvent(juce::MidiMessage::noteOn(1,67,(juce::uint8)100),0);
+    im.addEvent(juce::MidiMessage::pitchWheel(2,0),0);
+    im.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    xm.addEvent(juce::MidiMessage::pitchWheel(1,0),0);
+    xm.addEvent(juce::MidiMessage::controllerEvent(1,121,0),0);
+    xm.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    bend.processBlock(bb,bm); reference.processBlock(br,rm); isolated.processBlock(bi,im); reset.processBlock(bx,xm);
+    float samePitch=0, resetDiff=0, changed=0;
+    for(int i=0;i<512;++i){
+        samePitch=juce::jmax(samePitch,std::abs(bb.getSample(0,i)-br.getSample(0,i)));
+        resetDiff=juce::jmax(resetDiff,std::abs(bi.getSample(0,i)-bx.getSample(0,i)));
+        changed=juce::jmax(changed,std::abs(bb.getSample(0,i)-bi.getSample(0,i)));
+    }
+    ok &= check(samePitch<1.0e-6f && changed>1.0e-5f, "Pitch wheel before note-on must bend by two semitones");
+    ok &= check(resetDiff<1.0e-7f, "Pitch wheel must be channel-local and CC121 must centre it");
+    // An event in the middle of a block cannot alter earlier samples.
+    NoiseCraftProcessor timed, untouched;
+    for(auto* p : {&timed,&untouched}){
+        setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+        p->prepareToPlay(44100.0,512);
+    }
+    juce::MidiBuffer tm, um;
+    tm.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    tm.addEvent(juce::MidiMessage::pitchWheel(1,16383),256);
+    um.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+    timed.processBlock(bb,tm); untouched.processBlock(br,um);
+    float before=0, after=0;
+    for(int i=0;i<512;++i){
+        float diff=std::abs(bb.getSample(0,i)-br.getSample(0,i));
+        if(i<=256) before=juce::jmax(before,diff); else after=juce::jmax(after,diff);
+    }
+    ok &= check(before<1.0e-7f && after>1.0e-5f, "Pitch wheel must affect held notes at its MIDI sample offset");
     return ok ? 0 : 1;
 }

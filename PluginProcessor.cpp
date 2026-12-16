@@ -62,7 +62,7 @@ float NoiseCraftProcessor::Noise::next(int type, Random& r) {
  float out=pink[0]+pink[1]+pink[2]+pink[3]+pink[4]+pink[5]+pink[6]+w*0.5362f; pink[6]=w*0.115926f; return out*0.13f;
 }
 void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sampleRate=sr;
- sustainDown.fill(false);
+ sustainDown.fill(false); pitchBendRatio.fill(1.0);
  auto initialise=[sr](SmoothedValue<float>& value,float initial){ value.reset(sr,0.02); value.setCurrentAndTargetValue(initial); };
  initialise(smoothedLevel,Decibels::decibelsToGain(p("level"))); initialise(smoothedPan,p("pan"));
  initialise(smoothedWidth,p("stereo")); initialise(smoothedSynthGain,Decibels::decibelsToGain(p("synthLevel")));
@@ -156,8 +156,13 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
     else if(m.isNoteOff()) noteOff(channel,m.getNoteNumber());
     else if(m.isAllSoundOff()) allSoundOff(channel);
     else if(m.isAllNotesOff()) allNotesOff(channel);
+    else if(m.isPitchWheel()){
+     const int bend=m.getPitchWheelValue()-8192;
+     const double semitones=2.0*(bend<0 ? bend/8192.0 : bend/8191.0);
+     pitchBendRatio[(size_t)(channel-1)]=std::pow(2.0,semitones/12.0);
+    }
     else if(m.isController() && m.getControllerNumber()==64) setSustain(channel,m.getControllerValue()>=64);
-    else if(m.isController() && m.getControllerNumber()==121) setSustain(channel,false);
+    else if(m.isController() && m.getControllerNumber()==121) { setSustain(channel,false); pitchBendRatio[(size_t)(channel-1)]=1.0; }
    }
    ++event;
   }
@@ -237,7 +242,7 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
    if(synthOn) {
     float synth[2]{};
     for(int o=0;o<3;++o) {
-     double step=v.frequency*ratios[o]/sampleRate;
+     double step=v.frequency*(renderNoise ? pitchBendRatio[(size_t)(v.channel-1)] : 1.0)*ratios[o]/sampleRate;
      if(step>=0.49) continue; // Do not fold pitches above Nyquist back into the audible range.
      double t=v.oscPhase[o]; float sample=0;
      // PolyBLEP reduces aliasing at discontinuities in saw and square waves.
