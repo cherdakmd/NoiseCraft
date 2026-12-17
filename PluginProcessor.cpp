@@ -52,6 +52,7 @@ AudioProcessorValueTreeState::ParameterLayout NoiseCraftProcessor::makeLayout() 
  value("attack","Attack",0.001f,5,0.001f,0.01f); value("decay","Decay",0.001f,5,0.001f,0.2f); value("sustain","Sustain",0,1,0.01f,0.8f); value("release","Release",0.001f,8,0.001f,0.4f);
  toggle("manualMono","MIDI Legato",false); value("manualGlide","MIDI Glide",0,5,0.01f,0.3f);
  value("pitchBendRange","Pitch Bend Range",0,24,1,2);
+ toggle("chorusOn","Chorus",false); value("chorusMix","Chorus Mix",0,1,0.01f,0.3f); value("chorusDepth","Chorus Depth",0,1,0.01f,0.5f); value("chorusRate","Chorus Rate",0.02f,2,0.01f,0.2f);
  return l;
 }
 NoiseCraftProcessor::NoiseCraftProcessor(): AudioProcessor(BusesProperties().withOutput("Output",AudioChannelSet::stereo(),true)), state(*this,nullptr,"NoiseCraftState",makeLayout()) {}
@@ -74,6 +75,8 @@ void NoiseCraftProcessor::prepareToPlay(double sr,int maximumBlockSize) { sample
  modPhase.fill(0.0); initialise(modDepth[0],p("modOn1")>0.5f?p("modDepth1"):0.0f);
  initialise(modDepth[1],p("modOn2")>0.5f?p("modDepth2"):0.0f);
  initialise(oscPanSmoothed[0],p("oscPan1")); initialise(oscPanSmoothed[1],p("oscPan2")); initialise(oscPanSmoothed[2],p("oscPan3"));
+ initialise(chorusMixSmooth,p("chorusOn")>0.5f?p("chorusMix"):0.0f); initialise(chorusDepthSmooth,p("chorusDepth")); initialise(chorusRateSmooth,p("chorusRate"));
+ chorusBuffer.setSize(2,jmax(4,(int)std::ceil(sr*0.03)+4)); chorusBuffer.clear(); chorusWrite=chorusValid=0; chorusPhase=0;
  shimmerWindow=jmax(2,(int)std::ceil(sr*0.12)); shimmerRing.setSize(2,shimmerWindow+2); shimmerRing.clear();
  shimmerScratch.setSize(2,jmax(1,maximumBlockSize)); shimmerScratch.clear(); shimmerWrite=shimmerValid=0; shimmerPhase=0; shimmerWasOn=false;
  shimmerReverb.setSampleRate(sr); shimmerReverb.reset(); for(auto& v:generatedVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.synthFilterState1.fill(0); v.synthFilterState2.fill(0);} for(auto& v:bassVoices){v.env.setSampleRate(sr); v.env.reset(); v.synthFilterEnv.setSampleRate(sr); v.synthFilterEnv.reset(); v.env.setParameters({0.3f,0.5f,0.7f,2.0f});} bassWasEnabled=false; generatorVoiceIndex=-1; generatorCountdown=generatorGate=generatorStep=0; generatorRunning=false; generatorHeld=generatedSynthHeld=generatedBassHeld=false; generatorRng=1; generatorLastSeed=0; delayBuffer.setSize(2,juce::jmax(2,(int)std::ceil(sr*2.0)+1)); delayBuffer.clear(); delayWrite=delayValidSamples=0;
@@ -325,6 +328,25 @@ void NoiseCraftProcessor::processBlock(AudioBuffer<float>& b,MidiBuffer& midi) {
   float mid=(out[0]+out[1])*0.5f, side=(out[0]-out[1])*0.5f*width; float left=(mid+side)*level*std::sqrt(1.0f-pan), right=(mid-side)*level*std::sqrt(1.0f+pan);
   b.setSample(0,i,channels==1?(left+right)*0.5f:left); if(channels>1)b.setSample(1,i,right);
  }
+ // Stereo chorus: smooth wet mix and parameters, continuously maintain history so
+ // enabling it does not resurrect stale samples or introduce a discontinuity.
+ chorusMixSmooth.setTargetValue(p("chorusOn")>0.5f?p("chorusMix"):0.0f);
+ chorusDepthSmooth.setTargetValue(p("chorusDepth")); chorusRateSmooth.setTargetValue(p("chorusRate"));
+ const int chorusSize=chorusBuffer.getNumSamples();
+ if(chorusSize>3) for(int i=0;i<count;++i){
+  const float mix=chorusMixSmooth.getNextValue(), depth=chorusDepthSmooth.getNextValue(), rate=chorusRateSmooth.getNextValue();
+  for(int c=0;c<channels;++c){
+   const float input=b.getSample(c,i); chorusBuffer.setSample(c,chorusWrite,input);
+   const double modulation=std::sin(MathConstants<double>::twoPi*chorusPhase+(c==1?MathConstants<double>::halfPi:0.0));
+   const double delaySamples=sampleRate*(0.012+0.008*depth*modulation);
+   double position=chorusWrite-delaySamples; if(position<0) position+=chorusSize;
+   const int a=(int)position, next=(a+1)%chorusSize; const float fraction=(float)(position-a);
+   const float delayed=chorusValid>=(int)std::ceil(delaySamples)?chorusBuffer.getSample(c,a)*(1.0f-fraction)+chorusBuffer.getSample(c,next)*fraction:0.0f;
+   b.setSample(c,i,input*(1.0f-mix*0.5f)+delayed*(mix*0.5f));
+  }
+  chorusWrite=(chorusWrite+1)%chorusSize; chorusValid=jmin(chorusSize-1,chorusValid+1);
+  chorusPhase+=rate/sampleRate; if(chorusPhase>=1.0) chorusPhase-=1.0;
+ }
  // Delay memory is allocated in prepareToPlay, never on the audio thread.
  // On bypass, invalidate history so old echoes cannot return when re-enabled.
  if(p("delayOn")>0.5f && delayBuffer.getNumSamples()>1){
@@ -404,6 +426,7 @@ double NoiseCraftProcessor::getTailLengthSeconds() const {
  // Conservative estimate: delay repeats to -80 dB, followed by the enabled reverbs.
  // Continuous generation is not a finite tail and host handling varies.
  double tail=jmax((double)p("release"),p("bassOn")>0.5f?2.0:0.0);
+ if(p("chorusOn")>0.5f) tail+=0.02;
  if(p("delayOn")>0.5f){
   const double feedback=(double)p("delayFeedback"), seconds=(double)p("delayTime")*0.001;
   tail+=seconds*(feedback>0.0?std::ceil(std::log(0.0001)/std::log(feedback)):1.0);
@@ -418,7 +441,7 @@ void NoiseCraftProcessor::setStateInformation(const void* d,int size){
   auto tree=ValueTree::fromXml(*xml);
   // Old sessions have no synth/delay parameters. Restore their defaults instead of
   // retaining values from a different project previously loaded into this instance.
-  const char* added[]={"manualMono","manualGlide","pitchBendRange","oscFine1","oscFine2","oscFine3","oscPhase1","oscPhase2","oscPhase3","oscPan1","oscPan2","oscPan3","modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
+  const char* added[]={"chorusOn","chorusMix","chorusDepth","chorusRate","manualMono","manualGlide","pitchBendRange","oscFine1","oscFine2","oscFine3","oscPhase1","oscPhase2","oscPhase3","oscPan1","oscPan2","oscPan3","modOn1","modOn2","modDest1","modDest2","modRate1","modRate2","modDepth1","modDepth2","synthFilterOn","synthFilterType","synthFilterCutoff","synthFilterResonance","synthFilterAmount","synthFilterAttack","synthFilterDecay","synthFilterSustain","synthFilterRelease","generatorLength","generatorSlide","generatorDensity","generatorRandom","generatorSeed","shimmerOn","shimmerMix","bassOn","bassLevel","generatorOn","generatorRoot","generatorScale","generatorInterval","continuousNote","delayOn","delayTime","delayMix","delayFeedback","reverbSize","reverbDamping","noiseOn","synthOn","synthLevel",
    "oscWave1","oscWave2","oscWave3","oscTune1","oscTune2","oscTune3","oscLevel1","oscLevel2","oscLevel3"};
   for(const auto* id:added){
    bool found=false; for(const auto& child:tree) if(child.getProperty("id").toString()==id) { found=true; break; }

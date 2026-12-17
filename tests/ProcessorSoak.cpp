@@ -35,6 +35,7 @@ int main(int argc, char** argv)
     setParameter(p,"oscPan2",-0.6f); setParameter(p,"oscPan3",0.6f);
     setParameter(p,"delayOn",1); setParameter(p,"delayTime",350); setParameter(p,"delayMix",0.3f);
     setParameter(p,"delayFeedback",0.6f); setParameter(p,"reverbOn",1); setParameter(p,"reverbSize",0.8f);
+    setParameter(p,"chorusOn",1); setParameter(p,"chorusMix",0.5f); setParameter(p,"chorusDepth",0.8f);
     setParameter(p,"shimmerOn",1); setParameter(p,"shimmerMix",0.2f);
     p.prepareToPlay((double)sampleRate, 64); // Exercise blocks larger than the host's estimate.
 

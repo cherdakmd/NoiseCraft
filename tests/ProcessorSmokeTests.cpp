@@ -288,12 +288,12 @@ int main()
         auto legacy=juce::ValueTree::fromXml(*oldXml);
         for(int i=legacy.getNumChildren()-1;i>=0;--i){
             const auto id=legacy.getChild(i).getProperty("id").toString();
-            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1" || id=="pitchBendRange" || id=="manualMono" || id=="manualGlide") legacy.removeChild(i,nullptr);
+            if(id=="synthOn" || id=="shimmerOn" || id=="generatorLength" || id=="synthFilterOn" || id=="modOn1" || id=="modOn2" || id=="oscPan1" || id=="pitchBendRange" || id=="manualMono" || id=="manualGlide" || id=="chorusOn" || id=="chorusMix") legacy.removeChild(i,nullptr);
         }
         juce::MemoryBlock legacyBinary;
         if(auto xml=legacy.createXml()) StateAccess::copyXmlToBinary(*xml,legacyBinary);
         StateAccess target;
-        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f); setParameter(target,"pitchBendRange",24); setParameter(target,"manualMono",1); setParameter(target,"manualGlide",4);
+        setParameter(target,"synthOn",1); setParameter(target,"shimmerOn",1); setParameter(target,"generatorLength",0.2f); setParameter(target,"synthFilterOn",1); setParameter(target,"modOn1",1); setParameter(target,"modOn2",1); setParameter(target,"oscPan1",0.7f); setParameter(target,"pitchBendRange",24); setParameter(target,"manualMono",1); setParameter(target,"manualGlide",4); setParameter(target,"chorusOn",1); setParameter(target,"chorusMix",0.9f);
         target.setStateInformation(legacyBinary.getData(),(int)legacyBinary.getSize());
         ok &= check(target.state.getRawParameterValue("synthOn")->load()==0
                     && target.state.getRawParameterValue("shimmerOn")->load()==0
@@ -302,6 +302,8 @@ int main()
                     && target.state.getRawParameterValue("modOn2")->load()==0
                     && std::abs(target.state.getRawParameterValue("oscPan1")->load())<0.001f
                     && target.state.getRawParameterValue("pitchBendRange")->load()==2
+                    && target.state.getRawParameterValue("chorusOn")->load()==0
+                    && std::abs(target.state.getRawParameterValue("chorusMix")->load()-0.3f)<0.001f
                     && target.state.getRawParameterValue("manualMono")->load()==0
                     && std::abs(target.state.getRawParameterValue("manualGlide")->load()-0.3f)<0.001f
                     && std::abs(target.state.getRawParameterValue("generatorLength")->load()-0.8f)<0.001f
@@ -502,6 +504,33 @@ int main()
         }
         ok &= check(difference<1.0e-7f && latePeak>1.0e-5f,
                     "Auto slide must connect consecutive notes even when Length is below one");
+    }
+    {
+        // Chorus must widen an initially mono synth and remain independent of block size.
+        auto wide=std::make_unique<NoiseCraftProcessor>(); auto blocks=std::make_unique<NoiseCraftProcessor>();
+        for(auto* p : {wide.get(),blocks.get()}){
+            setParameter(*p,"noiseOn",0); setParameter(*p,"synthOn",1); setParameter(*p,"reverbOn",0);
+            setParameter(*p,"chorusOn",1); setParameter(*p,"chorusMix",1); setParameter(*p,"chorusDepth",1);
+            setParameter(*p,"chorusRate",0.4f); p->prepareToPlay(8000.0,64);
+        }
+        juce::AudioBuffer<float> large(2,256), small(2,64); juce::MidiBuffer first, none;
+        first.addEvent(juce::MidiMessage::noteOn(1,69,(juce::uint8)100),0);
+        float stereoDifference=0, blockDifference=0;
+        for(int n=0;n<40;++n){
+            wide->processBlock(large,n==0?first:none);
+            for(int q=0;q<4;++q){
+                blocks->processBlock(small,n==0 && q==0?first:none);
+                for(int i=0;i<64;++i){
+                    blockDifference=juce::jmax(blockDifference,std::abs(large.getSample(0,q*64+i)-small.getSample(0,i)));
+                    stereoDifference=juce::jmax(stereoDifference,std::abs(large.getSample(0,q*64+i)-large.getSample(1,q*64+i)));
+                }
+            }
+        }
+        ok &= check(stereoDifference>1.0e-5f && blockDifference<1.0e-6f,"Chorus must create stereo width and be block-size independent");
+        juce::MemoryBlock saved; wide->getStateInformation(saved);
+        auto restoredChorus=std::make_unique<NoiseCraftProcessor>(); restoredChorus->setStateInformation(saved.getData(),(int)saved.getSize());
+        ok &= check(restoredChorus->state.getRawParameterValue("chorusOn")->load()>0.5f && restoredChorus->state.getRawParameterValue("chorusMix")->load()==1.0f,
+                    "Chorus settings must survive state save and restore");
     }
     return ok ? 0 : 1;
 }

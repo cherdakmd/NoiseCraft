@@ -58,6 +58,9 @@ private:
  int shimmerWrite=0, shimmerValid=0, shimmerWindow=0;
  double shimmerPhase=0.0;
  bool shimmerWasOn=false;
+ juce::AudioBuffer<float> chorusBuffer;
+ juce::SmoothedValue<float> chorusMixSmooth, chorusDepthSmooth, chorusRateSmooth;
+ int chorusWrite=0, chorusValid=0; double chorusPhase=0;
  juce::AudioBuffer<float> delayBuffer;
  int delayWrite = 0, delayValidSamples = 0;
  int delayCurrentSamples = 1, delayNextSamples = 1, delayFadeRemaining = 0, delayFadeLength = 1;
